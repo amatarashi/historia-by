@@ -1,4 +1,3 @@
-import { z } from 'zod';
 import catalog from '../../../packages/shared/catalog.json';
 import coverage from '../../../packages/shared/coverage.json';
 const starterTopics:Record<string,{count:number;summary:string}>=coverage;
@@ -31,8 +30,17 @@ type TelegramWebApp = {
 };
 declare global { interface Window { Telegram?:{WebApp:TelegramWebApp} } }
 export const telegram = () => window.Telegram?.WebApp;
-const configured = z.url().safeParse(import.meta.env.VITE_API_URL);
-export const apiAvailable = configured.success;
+function apiEndpoint(value: unknown): string | undefined {
+  if (typeof value !== 'string') return;
+  try {
+    const url = new URL(value);
+    if (url.protocol === 'https:' || url.protocol === 'http:') return url.href;
+  } catch {
+    // The catalog can still be opened without a configured API.
+  }
+}
+const configured = apiEndpoint(import.meta.env.VITE_API_URL);
+export const apiAvailable = configured !== undefined;
 export const launchData = () => telegram()?.initData ?? '';
 let studentPreview = false;
 export function setStudentPreview(value:boolean) { studentPreview=value; }
@@ -54,10 +62,10 @@ export class ApiError extends Error {
 }
 
 export async function call<T>(action:string,input:Record<string,unknown>={},signal?:AbortSignal):Promise<T> {
-  if (!configured.success || !launchData()) throw new ApiError('telegram_auth');
+  if (!configured || !launchData()) throw new ApiError('telegram_auth');
   let response:Response;
   try {
-    response=await fetch(configured.data,{
+    response=await fetch(configured,{
       method:'POST',signal,headers:{'Content-Type':'application/json','X-Telegram-Init-Data':launchData()},
       body:JSON.stringify({action,input:{...input,preview:studentPreview}}),
     });

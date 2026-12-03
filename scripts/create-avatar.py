@@ -2,10 +2,9 @@ from pathlib import Path
 from PIL import Image, ImageDraw
 
 size = 512
-image = Image.new('RGB', (size, size), '#d5fa53')
+image = Image.new("RGB", (size, size), "#345BFF")
 draw = ImageDraw.Draw(image)
-scale = size / 64
-points = [(17,15),(25,15),(25,29),(39,29),(39,15),(47,15),(47,49),(39,49),(39,36),(25,36),(25,49),(17,49)]
-draw.polygon([(x*scale,y*scale) for x,y in points], fill='#111216')
-draw.ellipse(tuple(v*scale for v in (48,47,54,53)), fill='#111216')
-image.save(Path(__file__).resolve().parents[1] / 'assets/bot-avatar.png', optimize=True)
+mark = [(15, 16), (23, 16), (23, 29), (41, 29), (41, 12), (49, 12),
+        (49, 49), (41, 49), (41, 37), (23, 37), (23, 52), (15, 52)]
+draw.polygon([(x * size / 64, y * size / 64) for x, y in mark], fill="#FFFFFF")
+image.save(Path(__file__).resolve().parents[1] / "assets/bot-avatar.png", optimize=True)

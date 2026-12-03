@@ -34,7 +34,14 @@ async function telegram(page:Page,user:number,invalid=false){
   });
 }
 async function shoot(page:Page,name:string) {
-  if(process.env.HISTORIA_CAPTURE)await page.screenshot({path:'screenshots/'+name+'.png',fullPage:true,animations:'disabled',scale:'css'});
+  if(!process.env.HISTORIA_CAPTURE)return;
+  const scrollY=await page.evaluate(()=>window.scrollY);
+  for(const image of await page.locator('img[loading="lazy"]').all()){
+    await image.scrollIntoViewIfNeeded();
+    await image.evaluate(img=>(img as HTMLImageElement).decode().catch(()=>undefined));
+  }
+  await page.evaluate(y=>window.scrollTo(0,y),scrollY);
+  await page.screenshot({path:'screenshots/'+name+'.png',fullPage:true,animations:'disabled',scale:'css'});
 }
 test('guest catalog fits a small mobile viewport and the theme switch works',async({page})=>{
   await page.route('https://telegram.org/**',route=>route.abort());
@@ -45,9 +52,21 @@ test('guest catalog fits a small mobile viewport and the theme switch works',asy
   expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(320);
   await page.setViewportSize({width:390,height:844});
   await shoot(page,'01-home');
+  if(process.env.HISTORIA_CAPTURE){
+    await page.setViewportSize({width:1440,height:1040});
+    await shoot(page,'01-home-desktop');
+    await page.setViewportSize({width:390,height:844});
+  }
   await page.getByRole('button',{name:'Переключить тему'}).click();
   await expect(page.locator('html')).toHaveAttribute('data-theme','light');
   await page.getByRole('navigation',{name:'Основная навигация'}).getByText('Учебники').click();
+  await expect(page.locator('.book img')).toHaveCount(4);
+  for(const image of await page.locator('.book img').all()){
+    await image.scrollIntoViewIfNeeded();
+    await expect.poll(()=>image.evaluate(img=>(img as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
+  }
+  await expect(page.locator('.book img').first()).toHaveAttribute('loading','lazy');
+  await shoot(page,'02-catalog-light');
   await page.getByRole('link',{name:/10 КЛАСС · ЧАСТЬ 1/}).click();
   await page.getByRole('textbox',{name:'Поиск параграфов'}).fill('Происхождение');
   await expect(page.getByRole('link',{name:/Происхождение человека/})).toBeVisible();
@@ -56,6 +75,12 @@ test('guest catalog fits a small mobile viewport and the theme switch works',asy
   await page.getByRole('link',{name:/Происхождение человека/}).click();
   await expect(page.getByText('20 вопросов в банке параграфа')).toBeVisible();
   await shoot(page,'03-variants');
+  await page.getByRole('navigation',{name:'Основная навигация'}).getByText('Профиль').click();
+  await expect(page.getByRole('heading',{name:'Оформление'})).toBeVisible();
+  await shoot(page,'07-profile-light');
+  await page.getByRole('link',{name:'Источники изображений'}).click();
+  await expect(page.getByRole('link',{name:'CC BY 4.0'})).toBeVisible();
+  await shoot(page,'08-image-credits');
 });
 test('numbered tests resume after reload and recover after interrupted submission',async({page})=>{
   await telegram(page,501);
@@ -81,6 +106,8 @@ test('numbered tests resume after reload and recover after interrupted submissio
     await page.getByRole('button',{name:'Подтвердить ответ'}).click();
   }
   await expect(page.getByRole('heading',{name:'10 из 10 верно'})).toBeVisible();
+  await page.locator('.review-list summary').first().click();
+  await expect(page.getByText('Верный ответ:',{exact:true}).first()).toBeVisible();
   await shoot(page,'05-results');
   await page.getByRole('link',{name:'Прогресс',exact:true}).click();
   await expect(page.getByText('Первое путешествие')).toBeVisible();
@@ -94,12 +121,30 @@ test('forged sessions and students cannot open the owner panel',async({page})=>{
   await page.goto('/#/admin');
   await expect(page.getByRole('alert')).toContainText('Сессия истекла');
   await expect(page.getByRole('heading',{name:'Панель владельца'})).toHaveCount(0);
+  await shoot(page,'09-error');
 });
 test('owner can use the dashboard and preview student view',async({page})=>{
   await telegram(page,500);
+  let release: (()=>void) | undefined;
+  if(process.env.HISTORIA_CAPTURE){
+    const pause=new Promise<void>(resolve=>{release=resolve;});
+    await page.route('https://historia.test/api',async route=>{
+      await pause;
+      await route.fallback();
+    },{times:1});
+  }
   await page.goto('/#/admin');
+  if(release){
+    try{
+      await expect(page.getByRole('status',{name:'Загрузка'})).toBeVisible();
+      await shoot(page,'10-loading');
+    } finally {release();}
+  }
   await expect(page.getByRole('heading',{name:'Панель владельца'})).toBeVisible();
-  await shoot(page,'07-owner');
+  await shoot(page,'11-owner');
+  await page.getByRole('button',{name:'Настройки',exact:true}).click();
+  await expect(page.getByRole('checkbox',{name:'Режим технических работ'})).toBeVisible();
+  await shoot(page,'12-owner-settings');
   await page.getByRole('button',{name:'Вид ученика'}).click();
   await expect(page.getByRole('link',{name:'Панель владельца'})).toHaveCount(0);
   await page.getByRole('button',{name:'Выйти из просмотра'}).click();

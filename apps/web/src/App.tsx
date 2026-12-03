@@ -1,17 +1,17 @@
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { useQuery, useQueryClient, useMutation } from '@tanstack/react-query';
-import { motion, MotionConfig } from 'motion/react';
-import { ArrowDownRight, ArrowLeft, ArrowRight, ArrowUpRight, BookOpen, ChartNoAxesColumn, Compass, Expand,
-  Flame, Home, Landmark, Search, Settings2, Shuffle, Target, Telescope, Trophy, UserRound } from 'lucide-react';
+import { ArrowDownRight, ArrowLeft, ArrowRight, ArrowUpRight, BookOpen, ChartNoAxesColumn, Expand,
+  Flame, Home, Moon, Search, Settings2, Shuffle, Sun, Target, UserRound } from 'lucide-react';
 import { type Attempt, type Book, type Paragraph, type Progress, type Session, type Theme, telegram, call,
   apiAvailable, launchData, emptyProgress, publicCatalog, setStudentPreview } from './api';
 import icon from './assets/icon.svg';
-import hero from './assets/mir-collage.webp';
+import { ArchiveImage } from './ArchiveImage';
 
 const Quiz = lazy(()=>import('./Quiz'));
 const Profile = lazy(()=>import('./Profile'));
 const Admin = lazy(()=>import('./Admin'));
 const ProgressView = lazy(()=>import('./Progress'));
+const PhotoCredits = lazy(()=>import('./PhotoCredits'));
 const nav = [{href:'/',label:'Главная',Icon:Home},{href:'/books',label:'Учебники',Icon:BookOpen},
   {href:'/progress',label:'Прогресс',Icon:ChartNoAxesColumn},{href:'/profile',label:'Профиль',Icon:UserRound}];
 const localTheme = () => (['auto','dark','light'].includes(localStorage.getItem('historia-theme') ?? '') ?
@@ -25,24 +25,27 @@ function questionCount(n:number) {
   return n+' '+noun;
 }
 const topicsNames = ['От истоков','Время княжеств','Век перемен','Новейшая история'];
-const BookIcons = [Compass, Landmark, Telescope, Target];
+const covers = ['willendorf', 'map-1613', 'station', 'minsk-1944'] as const;
 
 export function Notice({error}:{error:unknown}) {
   return <p className="notice error" role="alert">{errorText(error)}</p>;
 }
 export function Loading() {
-  return <div className="loading" role="status" aria-label="Загрузка"><i/><i/><i/></div>;
+  return <div className="loading" role="status" aria-label="Загрузка"><span/><span/><span/></div>;
 }
 function BookCards({books,progress}:{books:Book[];progress:Progress}) {
   return <div className="book-grid">{books.map(book=>{
-    const i=(book.grade-10)*2+book.part-1, Icon=BookIcons[i] ?? BookOpen;
+    const i=(book.grade-10)*2+book.part-1;
+    const cover=covers[i];
     const topicCount=book.sections.reduce((sum,s)=>sum+s.paragraphs.length,0);
     const completed=progress.topics.filter(t=>t.textbook===book.id).length;
-    return <a key={book.id} className={'book book-'+i} href={'#/books/'+book.id}>
-      <span className="book-meta">{book.grade} КЛАСС <b>·</b> ЧАСТЬ {book.part}</span>
-      <span className="book-icon"><Icon size={64} strokeWidth={1}/></span>
-      <strong>{topicsNames[i] ?? book.subtitle}</strong><span className="book-era">{book.subtitle}</span>
-      <span className="book-foot">{completed ? completed+' из '+topicCount+' тем' : topicCount+' тем'} <ArrowUpRight size={17}/></span>
+    return <a key={book.id} className="book" href={'#/books/'+book.id}>
+      {cover && <ArchiveImage file={cover}/>}
+      <div className="book-copy">
+        <span className="book-meta">{book.grade} КЛАСС · ЧАСТЬ {book.part}</span>
+        <strong>{topicsNames[i] ?? book.subtitle}</strong><span className="book-era">{book.subtitle}</span>
+        <span className="book-foot">{completed ? completed+' из '+topicCount+' тем' : topicCount+' тем'} <ArrowUpRight size={17}/></span>
+      </div>
     </a>;
   })}</div>;
 }
@@ -51,15 +54,19 @@ function Dashboard({books, session,start, busy}:{books:Book[];session?:Session;s
   const p=session?.progress ?? emptyProgress;
   return <>
     <section className="hero">
-      <img src={hero} alt="" width="1040" height="693" fetchPriority="high"/>
-      <div className="hero-copy"><p className="eyebrow"><span/> ИСТОРИЯ БЕЛАРУСИ И МИРА</p>
+      <div className="hero-copy"><p className="eyebrow">ИСТОРИЯ БЕЛАРУСИ И МИРА</p>
         <h1>История ближе,<br/><em>чем кажется.</em></h1>
-        <p>Проверяйте себя по школьной программе, замечайте прогресс и возвращайтесь к сложным темам.</p>
+        <p className="hero-description">Выберите тему из школьной программы и проверьте себя.</p>
         <a className="btn accent" href={session?.active?'#/attempt/'+session.active:'#/books'}>{session?.active?'Продолжить тест':'Выбрать учебник'}<ArrowRight size={18}/></a>
       </div>
-      <span className="figure-label">Мирский замок · стилизованная иллюстрация</span>
+      <figure className="hero-figure">
+        <ArchiveImage file="mir" alt="Мирский замок на фотографии Яна Булгака"/>
+        <figcaption className="figure-label">Мирский замок, 1925 <a href="#/sources">Ян Булгак</a></figcaption>
+      </figure>
     </section>
     {session?.announcements.map(x=><p className="notice" key={x.id}>{x.message}</p>)}
+    <section className="section"><div className="section-head"><h2>Учебники</h2>
+      <a href="#/books" className="subtle-link">Все темы <ArrowUpRight size={16}/></a></div><BookCards books={books} progress={p}/></section>
     <section className="section">
       <div className="section-head"><h2>Ваш прогресс</h2><a href="#/progress" className="subtle-link">Статистика <ArrowUpRight size={16}/></a></div>
       <div className="stats">
@@ -68,8 +75,6 @@ function Dashboard({books, session,start, busy}:{books:Book[];session?:Session;s
         })}
       </div>
     </section>
-    <section className="section"><div className="section-head"><h2>Учебники</h2>
-      <a href="#/books" className="subtle-link">Все темы <ArrowUpRight size={16}/></a></div><BookCards books={books} progress={p}/></section>
     {session&&books.some(b=>b.sections.some(s=>s.paragraphs.some(q=>q.count>0)))&&
       <div className="feature"><Shuffle/><div><strong>Случайный тест</strong><p>Десять вопросов из опубликованных тем.</p></div><button className="btn secondary" onClick={start} disabled={busy}>Начать<ArrowRight size={17}/></button></div>}
     {p.history.length>0&&<section className="section"><div className="section-head"><h2>Недавние тесты</h2></div>
@@ -93,7 +98,7 @@ function Library({books,book,progress,online,busy,start}:{books:Book[];book?:Boo
     {online&&all.some(p=>p.count>0)&&<div className="feature"><Shuffle/><div><strong>Случайный тест</strong><p>{items.length ? 'Выбрано тем: '+items.length : 'Выберите параграфы или начните тест по всему учебнику.'}</p></div>
       <button className="btn secondary" disabled={busy||count<10} onClick={()=>start({book:book.id,paragraphs:items,size:10})}>10 вопросов</button>
       <button className="btn secondary" disabled={busy||count<20} onClick={()=>start({book:book.id,paragraphs:items,size:20})}>20 вопросов</button></div>}
-    {sections.map(s=><section className="section" key={s.id}><p className="eyebrow">РАЗДЕЛ {s.number}</p><h2>{s.title}</h2><div className="list">
+    {sections.map(s=><section className="section" key={s.id}><div className="chapter"><p className="eyebrow">РАЗДЕЛ <strong>{s.number}</strong></p><h2>{s.title}</h2></div><div className="list">
       {s.paragraphs.map(p=>{const stat=progress.topics.find(t=>t.id===p.id);return <div className="topic-row" key={p.id}>
         {online&&p.count>0&&<input type="checkbox" aria-label={'Включить § '+p.number+' в случайный тест'} checked={items.includes(p.id)}
           onChange={e=>setItems(prev=>e.target.checked?[...prev,p.id]:prev.filter(x=>x!==p.id))}/>}
@@ -113,7 +118,7 @@ function Lesson({book,topic,session,busy,start}:{book:Book;topic:Paragraph;sessi
       {topic.count<10 ? <p className="notice">Тесты по параграфу ещё готовятся.</p> : <>
         {topic.count>=20&&<section className="section"><div className="section-head"><h2>Варианты теста</h2></div>
           <div className="variant-grid">{([1,2] as const).map(n=><article key={n} className="variant">
-            <span className="badge"><BookOpen size={16}/></span><h3>Вариант {n}</h3>
+            <h3>Вариант {n}</h3>
             <p>{topic.count>=40?'10 или 20 вопросов':'10 вопросов'}</p>
             <div className="actions"><button className="btn accent" disabled={busy||!session||!!session.active} onClick={()=>start(10,n)}>{topic.count>=40?'10 вопросов':'Начать'}<ArrowRight size={16}/></button>
               {topic.count>=40&&<button className="btn secondary" disabled={busy||!session||!!session.active} onClick={()=>start(20,n)}>20 вопросов</button>}</div>
@@ -130,7 +135,7 @@ function Lesson({book,topic,session,busy,start}:{book:Book;topic:Paragraph;sessi
 }
 
 export default function App() {
-  const [route,setRoute]=useState(current),[theme,setTheme]=useState(localTheme),[light,setLight]=useState(false);
+  const [route,setRoute]=useState(current),[theme,setTheme]=useState(localTheme),[light,setLight]=useState(()=>window.matchMedia('(prefers-color-scheme: light)').matches);
   const [preview,setPreview]=useState(false),[deleted,setDeleted]=useState(false);
   const [hasLaunch,setHasLaunch]=useState(()=>Boolean(launchData()));
   const cache=useQueryClient();
@@ -152,11 +157,11 @@ export default function App() {
     sync();media.addEventListener('change',sync);telegram()?.onEvent('themeChanged',sync);
     return ()=>{media.removeEventListener('change',sync);telegram()?.offEvent('themeChanged',sync);};
   },[hasLaunch]);
+  const resolvedTheme=theme==='auto'?(light?'light':'dark'):theme;
   useEffect(()=>{
-    const value=theme==='auto'?(light?'light':'dark'):theme;
-    document.documentElement.dataset.theme=value;
-    document.querySelector('meta[name=theme-color]')?.setAttribute('content',value==='dark'?'#111216':'#f4f4f5');
-  },[theme,light]);
+    document.documentElement.dataset.theme=resolvedTheme;
+    document.querySelector('meta[name=theme-color]')?.setAttribute('content',resolvedTheme==='dark'?'#101114':'#F4F4F5');
+  },[resolvedTheme]);
   const serverTheme=session.data?.settings.theme;
   useEffect(()=>{if(serverTheme){setTheme(serverTheme);localStorage.setItem('historia-theme',serverTheme);}},[serverTheme]);
   useEffect(()=>{
@@ -174,15 +179,15 @@ export default function App() {
   const applyTheme=(value:Theme)=>{setTheme(value);localStorage.setItem('historia-theme',value);};
   const togglePreview=(value:boolean)=>{setStudentPreview(value);setPreview(value);go('/');};
   const isQuiz=screen==='attempt';
-  return <MotionConfig reducedMotion="user"><a className="skip" href="#main" onClick={e=>{e.preventDefault();document.getElementById('main')?.focus();}}>К содержанию</a>
-    <header className="top"><div className="top-inner"><a className="brand" href="#/" aria-label="historia., главная"><img src={icon} width="35" height="35" alt=""/>historia<span>.</span></a>
+  return <><a className="skip" href="#main" onClick={e=>{e.preventDefault();document.getElementById('main')?.focus();}}>К содержанию</a>
+    <header className="top"><div className="top-inner"><a className="brand" href="#/" aria-label="historia., главная"><img src={icon} width="33" height="33" alt=""/><b>historia<span>.</span></b></a>
       <nav className="desktop-nav" aria-label="Разделы">{nav.map(x=><a key={x.href} href={'#'+x.href}
         aria-current={(x.href==='/'?route==='/':route.startsWith(x.href))?'page':undefined}>{x.label}</a>)}</nav>
       <div className="top-actions">
         {preview&&<button className="btn secondary small" onClick={()=>togglePreview(false)}>Выйти из просмотра</button>}
         {active?.role==='OWNER'&&<a className="circle" href="#/admin" aria-label="Панель владельца"><Settings2 size={19}/></a>}
         {hasLaunch&&telegram()?.isVersionAtLeast?.('8.0')&&<button className="circle" aria-label="На весь экран" onClick={()=>telegram()?.requestFullscreen?.()}><Expand size={18}/></button>}
-        <button className="circle theme" onClick={()=>applyTheme(document.documentElement.dataset.theme==='dark'?'light':'dark')} aria-label="Переключить тему">◐</button>
+        <button className="circle" onClick={()=>applyTheme(resolvedTheme==='dark'?'light':'dark')} aria-label="Переключить тему">{resolvedTheme==='dark'?<Sun size={18}/>:<Moon size={18}/>}</button>
       </div>
     </div></header>
     <main id="main" className={isQuiz?'content quiz-shell':'content'} tabIndex={-1}>
@@ -193,21 +198,21 @@ export default function App() {
         {books.error&&<><Notice error={books.error}/><button className="btn secondary" onClick={()=>void books.refetch()}>Обновить учебники</button></>}
         {start.error&&<Notice error={start.error}/>}
         {!enabled&&!isQuiz&&<div className="standalone"><span/> Каталог учебников · {apiAvailable?'Откройте через Telegram для прохождения':'Подключение Telegram готовится'}</div>}</div>
-        <motion.div key={route} initial={{opacity:0,y:4}} animate={{opacity:1,y:0}} transition={{duration:.18}}>
-          <Suspense fallback={<Loading/>}>
+          <Suspense key={route} fallback={<Loading/>}>
             {screen==='books'?(topic&&book?<Lesson book={book} topic={topic} session={active} busy={start.isPending}
               start={(size,variant)=>start.mutate({paragraphs:[topic.id],size,variant})}/>:books.isLoading?<Loading/>:
               <Library books={catalog} book={book} progress={p} online={!!active} busy={start.isPending} start={input=>start.mutate(input)}/>)
             :isQuiz?(active&&bookId?<Quiz id={bookId}/>:<p className="notice">Откройте тест через Telegram.</p>)
             :screen==='progress'?<ProgressView progress={p} session={active} busy={start.isPending} practice={()=>start.mutate({mode:'practice'})}/>
             :screen==='profile'?<Profile session={active} theme={theme} applyTheme={applyTheme} deleted={()=>{cache.clear();setDeleted(true);}}/>
+            :screen==='sources'?<PhotoCredits/>
             :screen==='admin'?(active?.role==='OWNER'?<Admin preview={()=>togglePreview(true)}/>:<p className="notice">Панель доступна владельцу.</p>)
             :<Dashboard books={catalog} session={active} busy={start.isPending} start={()=>start.mutate({})}/>}
           </Suspense>
-        </motion.div></>}
+        </>}
     </main>
-    <footer><span>historia.</span><a href="#/profile">Конфиденциальность <ArrowDownRight size={13}/></a></footer>
+    <footer><span>historia.</span><a href="#/sources">Источники изображений</a><a href="#/profile">Конфиденциальность <ArrowDownRight size={13}/></a></footer>
     {!isQuiz&&<nav className="mobile-nav" aria-label="Основная навигация">{nav.map(({href,label,Icon})=><a key={href} href={'#'+href}
       aria-current={(href==='/'?route==='/':route.startsWith(href))?'page':undefined}><Icon size={21}/>{label}</a>)}</nav>}
-  </MotionConfig>;
+  </>;
 }

@@ -18,8 +18,11 @@ function Results({attempt}:{attempt:Extract<Attempt,{done:true}>}) {
     canvas.width=1080;canvas.height=720;
     const c=canvas.getContext('2d');
     if(!c)return;
-    c.fillStyle='#111216';c.fillRect(0,0,1080,720);
-    c.fillStyle='#d5fa53';c.font='bold 54px system-ui';c.fillText('historia.',76,123);
+    c.fillStyle='#101114';c.fillRect(0,0,1080,720);
+    c.fillStyle='#345BFF';c.fillRect(76,72,48,48);
+    c.fillStyle='#FFFFFF';c.font='bold 35px system-ui';c.fillText('H',86,109);
+    c.font='bold 54px system-ui';c.fillText('historia.',144,119);
+    c.fillStyle='#9EB8FF';
     c.font='bold 180px system-ui';c.fillText(r.percent+'%',67,360);
     c.fillStyle='#f4f4f5';c.font='36px system-ui';c.fillText(r.correct+' из '+r.total+' правильных ответов',76,426);
     c.font='29px system-ui';let line='',y=505;
@@ -54,7 +57,7 @@ function Results({attempt}:{attempt:Extract<Attempt,{done:true}>}) {
     {notice&&<p className="hint" role="status">{notice}</p>}
     <section className="section"><h2>Разбор ответов</h2><div className="review-list">
       {[...r.review].sort((a,b)=>Number(a.accurate)-Number(b.accurate)).map(q=><details key={q.position}>
-        <summary>{q.accurate?<Check size={19}/>:<X size={19}/>}<span>{q.position}. {q.prompt}</span></summary>
+        <summary>{q.accurate?<Check className="correct-icon" size={19}/>:<X className="incorrect-icon" size={19}/>}<span>{q.position}. {q.prompt}</span></summary>
         <div><p>Ваш ответ: {answerLabel(q,q.answer)}</p><p><b>Верный ответ:</b> {answerLabel(q,q.correct)}</p><p>{q.explanation}</p>
           <small>{q.book} · § {q.paragraph} · с. {q.pages.join(', ')}</small></div>
       </details>)}</div></section>
@@ -69,7 +72,7 @@ function QuestionForm({attempt}:{attempt:Extract<Attempt,{done:false}>}) {
   const currentAnswer=q.kind==='multiple'?multiple:q.kind==='match'?pairs:q.kind==='order'?order:single;
   const ready=q.kind==='multiple'?multiple.length>0:q.kind==='match'?Object.values(pairs).filter(Boolean).length===left.length&&new Set(Object.values(pairs)).size===left.length:q.kind==='order'?orderChanged:!!single;
   const submit=useMutation({networkMode:'always',mutationFn:()=>call<Attempt>('confirm',{id,position:q.position,answer:currentAnswer}),
-    onSuccess:next=>{telegram()?.HapticFeedback?.impactOccurred('light');cache.setQueryData(['attempt',id],next);void cache.invalidateQueries({queryKey:['session']});},
+    onSuccess:next=>{telegram()?.HapticFeedback?.impactOccurred('light');cache.setQueryData(['attempt',id],next);if(next.done)void cache.invalidateQueries({queryKey:['session']});},
   });
   const move=(index:number,delta:number)=>{
     const next=[...order];[next[index],next[index+delta]]=[next[index+delta],next[index]];setOrder(next);setOrderChanged(true);
