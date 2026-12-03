@@ -31,7 +31,16 @@ try {
         const item=byPrompt.get(state.question.prompt);
         assert.ok(item&&!seen.has(item.id),'Wrong question or overlap between variants');
         seen.add(item.id);formats.add(item.kind);
-        state=await rpc('confirm',{id:state.id,position,answer:item.correct});
+        const clientId=id=>{
+          const option=item.options.find(o=>o.id===id);
+          const outward=state.question.options.find(o=>o.label===option.label&&o.side===option.side);
+          assert.notEqual(outward.id,id,'Internal option IDs must stay on the server');
+          return outward.id;
+        };
+        const correct=item.correct;
+        const answer=typeof correct==='string'?clientId(correct):Array.isArray(correct)?correct.map(clientId):
+          Object.fromEntries(Object.entries(correct).map(([key,value])=>[clientId(key),clientId(value)]));
+        state=await rpc('confirm',{id:state.id,position,answer});
       }
       assert.equal(state.done,true);
       assert.equal(state.result.correct,10);

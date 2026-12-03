@@ -64,7 +64,7 @@ create index attempts_history on test_attempts(user_id, finished_at desc);
 create table attempt_questions (
   attempt uuid not null references test_attempts on delete cascade,
   position int not null check(position between 1 and 20),
-  version bigint not null references question_versions, options jsonb not null,
+  version bigint not null references question_versions, options jsonb not null, option_map jsonb not null,
   primary key(attempt,position), unique(attempt,version)
 );
 create table attempt_answers (
@@ -134,6 +134,17 @@ create function catalog(owner_view boolean) returns jsonb language sql stable se
   )) order by b.grade,b.part), '[]') from textbooks b where b.published or owner_view
 $$;
 
+create function opaque_answer(expected jsonb, option_map jsonb) returns jsonb
+language sql immutable set search_path=pg_catalog as $$
+  select case jsonb_typeof(expected)
+    when 'string' then option_map->(expected#>>'{}')
+    when 'array' then (select jsonb_agg(option_map->item.id order by item.n)
+      from jsonb_array_elements_text(expected) with ordinality item(id,n))
+    when 'object' then (select jsonb_object_agg(option_map->>pair.key,option_map->pair.value)
+      from jsonb_each_text(expected) pair)
+  end
+$$;
+
 create function attempt_state(uid bigint, aid uuid) returns jsonb language plpgsql stable set search_path=historia,pg_catalog as $$
 declare a test_attempts; n int; payload jsonb;
 begin
@@ -145,7 +156,7 @@ begin
         where prior.user_id=uid and prior.targets=a.targets and prior.mode=a.mode and prior.variant is not distinct from a.variant and prior.finished_at<a.finished_at
         order by prior.finished_at desc limit 1),
       'review', (select jsonb_agg(jsonb_build_object('position',q.position,'prompt',v.prompt,'kind',v.kind,
-        'options',q.options,'answer',x.answer,'accurate',x.accurate,'correct',v.correct,'explanation',v.explanation,
+        'options',q.options,'answer',x.answer,'accurate',x.accurate,'correct',opaque_answer(v.correct,q.option_map),'explanation',v.explanation,
         'paragraph',p.number,'book', t.grade || ' класс, часть ' || t.part,
         'pages',(select jsonb_agg(page order by page) from question_sources where version=v.id)) order by q.position)
         from attempt_questions q join attempt_answers x using(attempt,position) join question_versions v on q.version=v.id
@@ -294,10 +305,18 @@ begin
   insert into test_attempts(user_id,title,mode,size,variant,scale,targets)
     select uid,heading,case when practice then 'practice' else 'test' end,capacity,chosen_variant,scale,targets from app_settings
     returning id into aid;
-  insert into attempt_questions(attempt,position,version,options)
-    select aid,n,v,(select jsonb_agg(jsonb_strip_nulls(jsonb_build_object('id',o.id,'label',o.label,'side',o.side))
-      order by o.ordering) from (select *,random() ordering from question_options where version=v) o)
-    from unnest(chosen) with ordinality x(v,n);
+  insert into attempt_questions(attempt,position,version,options,option_map)
+    select aid,n,v,snapshot.options,snapshot.option_map
+    from unnest(chosen) with ordinality x(v,n)
+    cross join lateral (
+      select jsonb_agg(jsonb_strip_nulls(jsonb_build_object('id',o.client_id,'label',o.label,'side',o.side))
+          order by o.ordering) options,
+        jsonb_object_agg(o.id,o.client_id) option_map
+      from (
+        select id,label,side,replace(gen_random_uuid()::text,'-','') client_id,random() ordering
+        from question_options where version=v
+      ) o
+    ) snapshot;
   return attempt_state(uid,aid);
 end $$;
 
@@ -310,7 +329,7 @@ begin
   n:=(body->>'position')::int;
   select * into old from attempt_answers where attempt=a.id and position=n;
   submitted:=body->'answer';
-  select v.kind,q.options,v.correct into k,opts,expected from attempt_questions q join question_versions v on v.id=q.version
+  select v.kind,q.options,opaque_answer(v.correct,q.option_map) into k,opts,expected from attempt_questions q join question_versions v on v.id=q.version
     where q.attempt=a.id and q.position=n;
   if k='multiple' and jsonb_typeof(submitted)='array' then
     select coalesce(jsonb_agg(x order by x),'[]') into submitted from jsonb_array_elements(submitted) x;

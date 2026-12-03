@@ -47,13 +47,16 @@ describe('PostgreSQL: owner, quiz and user data',()=>{
     await expect(server.api(uid,'admin.import',{questions:[q]},true)).resolves.toMatchObject({ok:true});
     await expect(server.api(uid,'admin.import',{questions:[{...q,correct:{'l-a':'r-a','l-b':'r-a'}}]},true)).rejects.toThrow();
   });
+  function answer(a:any,letter='a') {
+    return a.question.options.find((option:any)=>option.label==='Вариант '+letter.toUpperCase()).id;
+  }
   async function finish(user:number,a:any,choice='a'){
     for(let i=1;i<=a.size;i++){
       expect(a).toMatchObject({done:false,question:{position:i}});
       expect(a).not.toHaveProperty('result');
       expect(a.question).not.toHaveProperty('correct');
       expect(a.question).not.toHaveProperty('explanation');
-      a=await server.api(user,'confirm',{id:a.id,position:i,answer:choice});
+      a=await server.api(user,'confirm',{id:a.id,position:i,answer:answer(a,choice)});
     }
     return a;
   }
@@ -61,20 +64,23 @@ describe('PostgreSQL: owner, quiz and user data',()=>{
     const s=server;
     const a=await s.api(uid,'start',{mode:'test',size:10,paragraphs:[paragraph],variant:1});
     expect(a).toMatchObject({size:10,done:false,title:expect.stringContaining('Вариант 1')});
+    expect(a.question.options.every((o:any)=>/^[a-f0-9]{32}$/.test(o.id))).toBe(true);
+    expect(a.question).not.toHaveProperty('option_map');
     expect(await s.api(uid+1,'attempt',{id:a.id})).toEqual({error:'not_found'});
     expect(await s.api(uid,'confirm',{id:a.id,position:2,answer:'a'})).toEqual({error:'out_of_order'});
     const concurrent=await Promise.all([
-      s.api(uid,'confirm',{id:a.id,position:1,answer:'a'}),
-      s.api(uid,'confirm',{id:a.id,position:1,answer:'b'}),
+      s.api(uid,'confirm',{id:a.id,position:1,answer:answer(a)}),
+      s.api(uid,'confirm',{id:a.id,position:1,answer:answer(a,'b')}),
     ]);
     expect(concurrent).toContainEqual({error:'already_confirmed'});
-    expect(await s.api(uid,'confirm',{id:a.id,position:1,answer:'a'})).toMatchObject({question:{position:2}});
+    expect(await s.api(uid,'confirm',{id:a.id,position:1,answer:answer(a)})).toMatchObject({question:{position:2}});
     expect(await s.api(uid,'attempt',{id:a.id})).toMatchObject({question:{position:2}});
     expect((await s.api(uid,'bootstrap')).active).toBe(a.id);
     // Revising the source question creates a new version while an open attempt retains its copy.
     const original=fixture().find(q=>q.prompt===a.question.prompt)!;
     await s.api(uid,'admin.import',{questions:[{...original,correct:'b',explanation:'Новая редакция'}]},true);
-    for(let i=2;i<=10;i++) await s.api(uid,'confirm',{id:a.id,position:i,answer:'a'});
+    let next=await s.api(uid,'attempt',{id:a.id});
+    for(let i=2;i<=10;i++) next=await s.api(uid,'confirm',{id:a.id,position:i,answer:answer(next)});
     const first=await s.api(uid,'attempt',{id:a.id});
     expect(first.result).toMatchObject({correct:10,percent:100,grade:10});
     expect(first.result.review[0].explanation).toBe(original.explanation);
@@ -93,7 +99,7 @@ describe('PostgreSQL: owner, quiz and user data',()=>{
       const a=await s.api(uid,'start',{mode:'test',size:20,paragraphs:[paragraph],variant});
       expect(a.size).toBe(20);
       const result=await finish(uid,a);
-      for(const q of result.result.review) options.add(q.options.map((x:any)=>x.id).join(''));
+      for(const q of result.result.review) options.add(q.options.map((x:any)=>x.label).join(''));
       expect(new Set(result.result.review.map((x:any)=>x.prompt)).size).toBe(20);
     }
     expect(options.size).toBeGreaterThan(2);
