@@ -18,11 +18,11 @@ function Results({attempt}:{attempt:Extract<Attempt,{done:true}>}) {
     canvas.width=1080;canvas.height=720;
     const c=canvas.getContext('2d');
     if(!c)return;
-    c.fillStyle='#101114';c.fillRect(0,0,1080,720);
-    c.fillStyle='#345BFF';c.fillRect(76,72,48,48);
+    c.fillStyle='#20231d';c.fillRect(0,0,1080,720);
+    c.fillStyle='#a34a34';c.fillRect(76,72,48,48);
     c.fillStyle='#FFFFFF';c.font='bold 35px system-ui';c.fillText('H',86,109);
     c.font='bold 54px system-ui';c.fillText('historia.',144,119);
-    c.fillStyle='#9EB8FF';
+    c.fillStyle='#ffbf9b';
     c.font='bold 180px system-ui';c.fillText(r.percent+'%',67,360);
     c.fillStyle='#f4f4f5';c.font='36px system-ui';c.fillText(r.correct+' из '+r.total+' правильных ответов',76,426);
     c.font='29px system-ui';let line='',y=505;

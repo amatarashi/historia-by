@@ -1,11 +1,12 @@
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { useQuery, useQueryClient, useMutation } from '@tanstack/react-query';
 import { ArrowDownRight, ArrowLeft, ArrowRight, ArrowUpRight, BookOpen, ChartNoAxesColumn, Expand,
-  Flame, Home, Moon, Search, Settings2, Shuffle, Sun, Target, UserRound } from 'lucide-react';
+  Flame, Home, Moon, Settings2, Shuffle, Sun, Target, UserRound } from 'lucide-react';
 import { type Attempt, type Book, type Paragraph, type Progress, type Session, type Theme, telegram, call,
   apiAvailable, launchData, emptyProgress, publicCatalog, setStudentPreview } from './api';
 import icon from './assets/icon.svg';
 import { ArchiveImage } from './ArchiveImage';
+import VolumeContents from './VolumeContents';
 import Exhibition, { volumeDesign } from './Exhibition';
 
 const Quiz = lazy(()=>import('./Quiz'));
@@ -82,33 +83,15 @@ function Dashboard({books, session,start, busy}:{books:Book[];session?:Session;s
 
 function Library({books,book,progress,online,busy,start}:{books:Book[];book?:Book;progress:Progress;online:boolean;
   busy:boolean;start:(input:Record<string,unknown>)=>void}) {
-  const [query,search]=useState('');
-  const [items,setItems]=useState<string[]>([]);
-  useEffect(()=>{search('');setItems([]);},[book?.id]);
-  if(!book) return <><h1 className="page-title">Учебники</h1><p className="intro">История Беларуси в контексте всемирной истории</p><BookCards books={books} progress={progress}/></>;
-  const match=(p:Paragraph)=>`§ ${p.number} ${p.title}`.toLowerCase().includes(query.trim().toLowerCase());
-  const sections=book.sections.map(s=>({...s,paragraphs:s.paragraphs.filter(match)})).filter(s=>s.paragraphs.length);
-  const all=book.sections.flatMap(s=>s.paragraphs);
-  const count=all.filter(p=>!items.length||items.includes(p.id)).reduce((sum,p)=>sum+p.count,0);
-  return <><a href="#/books" className="subtle-link"><ArrowLeft size={17}/> Все учебники</a>
-    <h1 className="page-title">{book.grade} класс · Часть {book.part}</h1><p className="intro">{book.subtitle}</p>
-    <label className="search"><Search size={20}/><input aria-label="Поиск параграфов" placeholder="Найти параграф" value={query} onChange={e=>search(e.target.value)}/></label>
-    {book.grade===10&&book.part===2&&<details className="archive-detail">
-      <summary>Карта Великого княжества Литовского, 1613 <ArrowDownRight size={18}/></summary>
-      <ArchiveImage file="map-1613" alt="Карта Великого княжества Литовского Томаша Маковского"/>
-      <a className="subtle-link" href="https://commons.wikimedia.org/wiki/File:Mapa_1613.jpg">Оригинал карты в полном размере <ArrowUpRight size={15}/></a>
-    </details>}
-    {online&&all.some(p=>p.count>0)&&<div className="feature"><Shuffle/><div><strong>Случайный тест</strong><p>{items.length ? 'Выбрано тем: '+items.length : 'Выберите параграфы или начните тест по всему учебнику.'}</p></div>
-      <button className="btn secondary" disabled={busy||count<10} onClick={()=>start({book:book.id,paragraphs:items,size:10})}>10 вопросов</button>
-      <button className="btn secondary" disabled={busy||count<20} onClick={()=>start({book:book.id,paragraphs:items,size:20})}>20 вопросов</button></div>}
-    {sections.map(s=><section className="section" key={s.id}><div className="chapter"><p className="eyebrow">РАЗДЕЛ <strong>{s.number}</strong></p><h2>{s.title}</h2></div><div className="list">
-      {s.paragraphs.map(p=>{const stat=progress.topics.find(t=>t.id===p.id);return <div className="topic-row" key={p.id}>
-        {online&&p.count>0&&<input type="checkbox" aria-label={'Включить § '+p.number+' в случайный тест'} checked={items.includes(p.id)}
-          onChange={e=>setItems(prev=>e.target.checked?[...prev,p.id]:prev.filter(x=>x!==p.id))}/>}
-        <a href={'#/books/'+book.id+'/'+p.id}><span className="pill">§ {p.number}</span><span>{p.title}
-          {stat&&<small>Лучший · {stat.best}% · Прохождений {stat.attempts}</small>}</span><ArrowUpRight size={17}/></a>
-      </div>;})}</div></section>)}
-    {!sections.length&&<p className="notice">Параграфы не найдены.</p>}</>;
+  if(book) return <VolumeContents key={book.id} book={book} progress={progress} online={online} busy={busy} start={start}/>;
+  return <div className="journal-catalog">
+    <header className="catalog-heading">
+      <p className="eyebrow">История Беларуси и мира</p>
+      <h1 className="page-title">Учебники</h1>
+      <p className="intro">Четыре тома для 10 и 11 классов. Выберите эпоху, найдите параграф и проверьте себя.</p>
+    </header>
+    <BookCards books={books} progress={progress}/>
+  </div>;
 }
 
 function Lesson({book,topic,session,busy,start}:{book:Book;topic:Paragraph;session?:Session;busy:boolean;start:(size:10|20,variant?:1|2)=>void}) {
@@ -170,7 +153,7 @@ export default function App() {
   const resolvedTheme=theme==='auto'?(light?'light':'dark'):theme;
   useEffect(()=>{
     document.documentElement.dataset.theme=resolvedTheme;
-    document.querySelector('meta[name=theme-color]')?.setAttribute('content',resolvedTheme==='dark'?'#101114':'#F4F4F5');
+    document.querySelector('meta[name=theme-color]')?.setAttribute('content',resolvedTheme==='dark'?'#20231d':'#f6f1e7');
   },[resolvedTheme]);
   const serverTheme=session.data?.settings.theme;
   useEffect(()=>{if(serverTheme){setTheme(serverTheme);localStorage.setItem('historia-theme',serverTheme);}},[serverTheme]);

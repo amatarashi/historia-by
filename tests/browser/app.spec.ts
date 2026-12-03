@@ -83,6 +83,22 @@ test('guest catalog fits a small mobile viewport and the theme switch works',asy
   await expect(page.locator('.book img').first()).toHaveAttribute('loading','lazy');
   await shoot(page,'02-catalog-light');
   await page.getByRole('link',{name:/10 КЛАСС · ЧАСТЬ 1/}).click();
+  const sections=page.getByRole('navigation',{name:'Разделы учебника'});
+  await expect(sections).toBeVisible();
+  await page.setViewportSize({width:320,height:740});
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(320);
+  await page.setViewportSize({width:390,height:844});
+  await shoot(page,'02-volume-mobile');
+  if(process.env.HISTORIA_CAPTURE){
+    await page.setViewportSize({width:1440,height:1040});
+    await shoot(page,'02-volume-desktop');
+    await page.setViewportSize({width:390,height:844});
+  }
+  await sections.getByRole('button',{name:'Все разделы'}).click();
+  await page.getByRole('button',{name:'С тестами',exact:true}).click();
+  await expect(page.getByRole('button',{name:'С тестами',exact:true})).toHaveAttribute('aria-pressed','true');
+  await expect(page.locator('.contents-row')).toHaveCount(1);
+  await page.getByRole('button',{name:'С тестами',exact:true}).click();
   await page.getByRole('textbox',{name:'Поиск параграфов'}).fill('Происхождение');
   await expect(page.getByRole('link',{name:/Происхождение человека/})).toBeVisible();
   await expect(page.getByRole('link',{name:/Древнейшие верования/})).toHaveCount(0);
@@ -126,10 +142,42 @@ test('numbered tests resume after reload and recover after interrupted submissio
   await shoot(page,'05-results');
   await page.getByRole('link',{name:'Прогресс',exact:true}).click();
   await expect(page.getByText('Первое путешествие')).toBeVisible();
+  await page.getByRole('button',{name:'7 дней',exact:true}).click();
+  await expect(page.getByRole('button',{name:'7 дней',exact:true})).toHaveAttribute('aria-pressed','true');
+  await expect(page.getByRole('link',{name:'Разбор попытки',exact:true})).toBeVisible();
+  await page.getByText('Все попытки за период',{exact:false}).click();
+  await expect(page.locator('.journal-history[open] .list a')).toHaveCount(1);
+  await page.getByRole('button',{name:'Только полученные',exact:true}).click();
+  await expect(page.getByRole('button',{name:'Только полученные',exact:true})).toHaveAttribute('aria-pressed','true');
+  await expect(page.getByText('Ещё не получено',{exact:true})).toHaveCount(0);
   await shoot(page,'06-progress');
+  if(process.env.HISTORIA_CAPTURE){
+    await page.setViewportSize({width:1440,height:1040});
+    await shoot(page,'06-progress-desktop');
+    await page.setViewportSize({width:390,height:844});
+  }
   await page.goto('/#/books/10-1/10-1-1');
   await second.getByRole('button',{name:'20 вопросов'}).click();
-  await expect(page.getByText('Вопрос 1 из 20')).toBeVisible();
+  for(let i=1;i<=20;i++) {
+    await expect(page.getByText('Вопрос '+i+' из 20',{exact:true})).toBeVisible();
+    await page.getByRole('radio',{name:i<=5?'Вариант B':'Вариант A'}).check();
+    await page.getByRole('button',{name:'Подтвердить ответ'}).click();
+  }
+  await expect(page.getByRole('heading',{name:'15 из 20 верно'})).toBeVisible();
+  await page.getByRole('link',{name:'Прогресс',exact:true}).click();
+  const timeline=page.getByRole('group',{name:'Динамика результатов'});
+  await expect(timeline.getByRole('button')).toHaveCount(2);
+  await timeline.getByRole('button',{name:/Вариант 1, 100%/}).click();
+  await expect(page.locator('.journal-attempt-score')).toHaveText('100%');
+  await page.setViewportSize({width:320,height:740});
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(320);
+  await page.setViewportSize({width:390,height:844});
+  await shoot(page,'06-progress-trend');
+  if(process.env.HISTORIA_CAPTURE){
+    await page.getByRole('button',{name:'Переключить тему'}).click();
+    await page.setViewportSize({width:1440,height:1040});
+    await shoot(page,'06-progress-trend-desktop');
+  }
 });
 test('forged sessions and students cannot open the owner panel',async({page})=>{
   await telegram(page,503,true);
