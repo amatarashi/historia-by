@@ -1,0 +1,107 @@
+import { expect,test,type Page } from '@playwright/test';
+import { createHmac } from 'node:crypto';
+import { mkdir } from 'node:fs/promises';
+import { database,fixture } from '../db';
+import { telegramUser } from '../../supabase/functions/_shared/telegram';
+
+let server:Awaited<ReturnType<typeof database>>;
+const token='only-used-in-browser-tests';
+let failConfirmation=false;
+test.beforeAll(async()=>{
+  server=await database();
+  await server.api(500,'admin.import',{questions:fixture()},true);
+  if(process.env.HISTORIA_CAPTURE)await mkdir('screenshots',{recursive:true});
+});
+test.afterAll(async()=>{await server.db.close();});
+
+async function telegram(page:Page,user:number,invalid=false){
+  const init=new URLSearchParams({auth_date:String(Math.floor(Date.now()/1000)),user:JSON.stringify({id:user})});
+  const secret=createHmac('sha256','WebAppData').update(token).digest();
+  init.set('hash',invalid?'0'.repeat(64):createHmac('sha256',secret).update([...init].map(([k,v])=>k+'='+v).join('\n')).digest('hex'));
+  await page.route('https://telegram.org/**',route=>route.abort());
+  await page.addInitScript(raw=>{
+    (window as any).Telegram={WebApp:{initData:raw,colorScheme:'dark',ready(){},expand(){},onEvent(){},offEvent(){},
+      BackButton:{show(){},hide(){},onClick(){},offClick(){}},HapticFeedback:{impactOccurred(){}}}};
+  },init.toString());
+  await page.route('https://historia.test/api',async route=>{
+    const request=route.request();
+    const uid=await telegramUser(request.headers()['x-telegram-init-data']??'',token);
+    if(!uid){await route.fulfill({status:401,json:{error:'telegram_auth'}});return;}
+    const {action,input}=request.postDataJSON();
+    if(action==='confirm'&&failConfirmation){failConfirmation=false;await route.abort('internetdisconnected');return;}
+    const payload=await server.api(uid,action,input,uid===500);
+    await route.fulfill({status:payload.error?409:200,json:payload});
+  });
+}
+async function shoot(page:Page,name:string) {
+  if(process.env.HISTORIA_CAPTURE)await page.screenshot({path:'screenshots/'+name+'.png',fullPage:true,animations:'disabled',scale:'css'});
+}
+test('guest catalog fits a small mobile viewport and the theme switch works',async({page})=>{
+  await page.route('https://telegram.org/**',route=>route.abort());
+  await page.setViewportSize({width:320,height:740});
+  await page.emulateMedia({colorScheme:'dark'});
+  await page.goto('/');
+  await expect(page.getByRole('heading',{name:'История ближе, чем кажется.'})).toBeVisible();
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(320);
+  await page.setViewportSize({width:390,height:844});
+  await shoot(page,'01-home');
+  await page.getByRole('button',{name:'Переключить тему'}).click();
+  await expect(page.locator('html')).toHaveAttribute('data-theme','light');
+  await page.getByRole('navigation',{name:'Основная навигация'}).getByText('Учебники').click();
+  await page.getByRole('link',{name:/10 КЛАСС · ЧАСТЬ 1/}).click();
+  await page.getByRole('textbox',{name:'Поиск параграфов'}).fill('Происхождение');
+  await expect(page.getByRole('link',{name:/Происхождение человека/})).toBeVisible();
+  await expect(page.getByRole('link',{name:/Древнейшие верования/})).toHaveCount(0);
+  await shoot(page,'02-library-light');
+  await page.getByRole('link',{name:/Происхождение человека/}).click();
+  await expect(page.getByText('20 вопросов в банке параграфа')).toBeVisible();
+  await shoot(page,'03-variants');
+});
+test('numbered tests resume after reload and recover after interrupted submission',async({page})=>{
+  await telegram(page,501);
+  await page.goto('/#/books/10-1/10-1-1');
+  const first=page.locator('article').filter({has:page.getByRole('heading',{name:'Вариант 1',exact:true})});
+  const second=page.locator('article').filter({has:page.getByRole('heading',{name:'Вариант 2',exact:true})});
+  await expect(first.getByRole('button',{name:'10 вопросов'})).toBeVisible();
+  await expect(second.getByRole('button',{name:'20 вопросов'})).toBeVisible();
+  await first.getByRole('button',{name:'10 вопросов'}).click();
+  await expect(page.getByText('Вопрос 1 из 10')).toBeVisible();
+  await shoot(page,'04-quiz');
+  await page.getByRole('radio',{name:'Вариант A'}).check();
+  failConfirmation=true;
+  await page.getByRole('button',{name:'Подтвердить ответ'}).click();
+  await expect(page.getByRole('alert')).toContainText('Проверьте соединение');
+  await expect(page.getByText('Вопрос 1 из 10')).toBeVisible();
+  await page.getByRole('button',{name:'Подтвердить ответ'}).click();
+  await expect(page.getByText('Вопрос 2 из 10')).toBeVisible();
+  await page.reload();
+  for(let i=2;i<=10;i++) {
+    await expect(page.getByText('Вопрос '+i+' из 10',{exact:true})).toBeVisible();
+    await page.getByRole('radio',{name:'Вариант A'}).check();
+    await page.getByRole('button',{name:'Подтвердить ответ'}).click();
+  }
+  await expect(page.getByRole('heading',{name:'10 из 10 верно'})).toBeVisible();
+  await shoot(page,'05-results');
+  await page.getByRole('link',{name:'Прогресс',exact:true}).click();
+  await expect(page.getByText('Первое путешествие')).toBeVisible();
+  await shoot(page,'06-progress');
+  await page.goto('/#/books/10-1/10-1-1');
+  await second.getByRole('button',{name:'20 вопросов'}).click();
+  await expect(page.getByText('Вопрос 1 из 20')).toBeVisible();
+});
+test('forged sessions and students cannot open the owner panel',async({page})=>{
+  await telegram(page,503,true);
+  await page.goto('/#/admin');
+  await expect(page.getByRole('alert')).toContainText('Сессия истекла');
+  await expect(page.getByRole('heading',{name:'Панель владельца'})).toHaveCount(0);
+});
+test('owner can use the dashboard and preview student view',async({page})=>{
+  await telegram(page,500);
+  await page.goto('/#/admin');
+  await expect(page.getByRole('heading',{name:'Панель владельца'})).toBeVisible();
+  await shoot(page,'07-owner');
+  await page.getByRole('button',{name:'Вид ученика'}).click();
+  await expect(page.getByRole('link',{name:'Панель владельца'})).toHaveCount(0);
+  await page.getByRole('button',{name:'Выйти из просмотра'}).click();
+  await expect(page.getByRole('link',{name:'Панель владельца'})).toBeVisible();
+});

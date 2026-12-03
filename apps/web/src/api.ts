@@ -1,0 +1,77 @@
+import { z } from 'zod';
+import catalog from '../../../packages/shared/catalog.json';
+import coverage from '../../../packages/shared/coverage.json';
+const starterTopics:Record<string,{count:number;summary:string}>=coverage;
+
+export type Theme = 'auto'|'light'|'dark';
+export type Settings = {theme:Theme;notices:boolean};
+export type Option = {id:string;label:string;side?:'left'|'right'};
+export type Answer = string|string[]|Record<string,string>;
+export type Question = {position:number;prompt:string;kind:'single'|'multiple'|'boolean'|'order'|'match';options:Option[]};
+export type Review = Question & {answer:Answer;correct:Answer;accurate:boolean;explanation:string;paragraph:string;book:string;pages:number[]};
+export type Result = {correct:number;total:number;grade:number;seconds:number;percent:number;previous:number|null;review:Review[]};
+export type Attempt = {id:string;title:string;size:number;mode:'test'|'practice'} &
+  ({done:false;question:Question}|{done:true;result:Result});
+export type Paragraph = {id:string;number:string;title:string;first_page:number;last_page:number;count:number;summary:string;published:boolean};
+export type Section = {id:string;number:string;title:string;paragraphs:Paragraph[]};
+export type Book = {id:string;grade:number;part:number;title:string;subtitle:string;year:number;sections:Section[];published:boolean};
+export type History = {id:string;title:string;finished_at:string;targets:string[];percent:number;correct:number;total:number};
+export type Progress = {tests:number;answers:number;accuracy:number|null;streak:number;mistakes:number;history:History[];
+  topics:{id:string;title:string;textbook:string;attempts:number;best:number;average:number}[];
+  achievements:{id:string;title:string;description:string;earned:boolean}[]};
+export type Session = {role:'OWNER'|'STUDENT';settings:Settings;progress:Progress;active:string|null;
+  maintenance:boolean;notifications:{id:number;message:string}[];announcements:{id:number;message:string}[]};
+
+type TelegramWebApp = {
+  initData:string; colorScheme:'light'|'dark'; ready():void; expand():void; openTelegramLink(url:string):void;
+  requestFullscreen?():void; isVersionAtLeast?(version:string):boolean;
+  BackButton:{show():void;hide():void;onClick(f:()=>void):void;offClick(f:()=>void):void};
+  HapticFeedback?:{impactOccurred(style:'light'):void};
+  onEvent(event:string,listener:()=>void):void;offEvent(event:string,listener:()=>void):void;
+};
+declare global { interface Window { Telegram?:{WebApp:TelegramWebApp} } }
+export const telegram = () => window.Telegram?.WebApp;
+const configured = z.url().safeParse(import.meta.env.VITE_API_URL);
+export const apiAvailable = configured.success;
+export const launchData = () => telegram()?.initData ?? '';
+let studentPreview = false;
+export function setStudentPreview(value:boolean) { studentPreview=value; }
+const messages: Record<string,string> = {
+  telegram_auth:'Сессия истекла. Закройте приложение и откройте его снова через Telegram.',
+  forbidden:'У вас нет доступа к этому разделу.', not_found:'Запись не найдена.',
+  maintenance:'Ведутся технические работы. Зайдите позже.', rate_limited:'Слишком много запросов. Подождите минуту.',
+  insufficient:'Для этого варианта пока не хватает вопросов.', already_confirmed:'Этот ответ уже сохранён.',
+  out_of_order:'Попытка изменилась. Откройте текущий вопрос снова.', invalid_answer:'Проверьте выбранные варианты ответа.',
+  invalid:'Проверьте поля и формат данных.', server:'Сервер временно недоступен. Попробуйте ещё раз.',
+  body_size:'Файл слишком большой. Разделите импорт на несколько частей.',
+  network:'Не удалось получить подтверждение от сервера. Проверьте соединение и повторите.',
+};
+
+export class ApiError extends Error {
+  constructor(public code:string, public issues?:string[]) {
+    super([messages[code] ?? messages.server, issues?.filter(Boolean).join(', ')].filter(Boolean).join(' '));
+  }
+}
+
+export async function call<T>(action:string,input:Record<string,unknown>={},signal?:AbortSignal):Promise<T> {
+  if (!configured.success || !launchData()) throw new ApiError('telegram_auth');
+  let response:Response;
+  try {
+    response=await fetch(configured.data,{
+      method:'POST',signal,headers:{'Content-Type':'application/json','X-Telegram-Init-Data':launchData()},
+      body:JSON.stringify({action,input:{...input,preview:studentPreview}}),
+    });
+  } catch (e) {
+    if (signal?.aborted) throw e;
+    throw new ApiError('network');
+  }
+  const value=await response.json().catch(()=>null);
+  if (!response.ok || value===null) throw new ApiError(value?.error ?? 'server',value?.issues);
+  return value as T;
+}
+
+export const publicCatalog:Book[] = catalog.map(book=>({...book,published:true,sections:book.sections.map(section=>({
+  ...section,paragraphs:section.paragraphs.map(p=>({id:p.id,number:p.number,title:p.title,first_page:p.firstPage,
+    last_page:p.lastPage,count:starterTopics[p.id]?.count ?? 0,summary:starterTopics[p.id]?.summary ?? '',published:true}))
+}))}));
+export const emptyProgress: Progress = {tests:0,answers:0,accuracy:null,streak:0,mistakes:0,history:[],topics:[],achievements:[]};
