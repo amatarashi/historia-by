@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useLayoutEffect, useState } from 'react';
 import { useQuery, useQueryClient, useMutation } from '@tanstack/react-query';
 import { ArrowDownRight, ArrowLeft, ArrowRight, ArrowUpRight, BookOpen, ChartNoAxesColumn, Expand,
   Flame, Home, Moon, Settings2, Shuffle, Sun, Target, UserRound } from 'lucide-react';
@@ -139,7 +139,7 @@ export default function App() {
   const start=useMutation({mutationFn:(input:Record<string,unknown>)=> call<Attempt>('start',{mode:'test',size:10,...input}),
     onSuccess:a=>{cache.setQueryData(['attempt',a.id],a);void cache.invalidateQueries({queryKey:['session']});go('/attempt/'+a.id);}});
   useEffect(()=>{
-    const sync=()=>{setRoute(current());window.scrollTo(0,0);};
+    const sync=()=>setRoute(current());
     const init=()=>{const t=telegram();t?.ready();t?.expand();setHasLaunch(Boolean(launchData()));};
     init();window.addEventListener('load',init);window.addEventListener('hashchange',sync);
     return ()=>{window.removeEventListener('hashchange',sync);window.removeEventListener('load',init);};
@@ -172,7 +172,8 @@ export default function App() {
   const applyTheme=(value:Theme)=>{setTheme(value);localStorage.setItem('historia-theme',value);};
   const togglePreview=(value:boolean)=>{setStudentPreview(value);setPreview(value);go('/');};
   const isQuiz=screen==='attempt';
-  return <><a className="skip" href="#main" onClick={e=>{e.preventDefault();document.getElementById('main')?.focus();}}>К содержанию</a>
+  useLayoutEffect(()=>{window.scrollTo({top:0,behavior:'instant'});},[route]);
+  return <><a className="skip" href="#main" onClick={e=>{e.preventDefault();const main=document.getElementById('main');main?.focus({preventScroll:true});main?.scrollIntoView();}}>К содержанию</a>
     <header className="top"><div className="top-inner"><a className="brand" href="#/" aria-label="historia., главная"><img src={icon} width="33" height="33" alt=""/><b>historia<span>.</span></b></a>
       <nav className="desktop-nav" aria-label="Разделы">{nav.map(x=><a key={x.href} href={'#'+x.href}
         aria-current={(x.href==='/'?route==='/':route.startsWith(x.href))?'page':undefined}>{x.label}</a>)}</nav>
@@ -192,6 +193,7 @@ export default function App() {
         {start.error&&<Notice error={start.error}/>}
         {!enabled&&!isQuiz&&<div className="standalone"><span/> Каталог учебников · {apiAvailable?'Откройте через Telegram для прохождения':'Подключение Telegram готовится'}</div>}</div>
           <Suspense key={route} fallback={<Loading/>}>
+            <div className="page-enter">
             {screen==='books'?(topic&&book?<Lesson book={book} topic={topic} session={active} busy={start.isPending}
               start={(size,variant)=>start.mutate({paragraphs:[topic.id],size,variant})}/>:books.isLoading?<Loading/>:
               <Library books={catalog} book={book} progress={p} online={!!active} busy={start.isPending} start={input=>start.mutate(input)}/>)
@@ -201,6 +203,7 @@ export default function App() {
             :screen==='sources'?<PhotoCredits/>
             :screen==='admin'?(active?.role==='OWNER'?<Admin preview={()=>togglePreview(true)}/>:<p className="notice">Панель доступна владельцу.</p>)
             :<Dashboard books={catalog} session={active} busy={start.isPending} start={()=>start.mutate({})}/>}
+            </div>
           </Suspense>
         </>}
     </main>

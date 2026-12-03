@@ -11,6 +11,8 @@
 .volume-intro { display: flex; flex-direction: column; justify-content: center; padding: clamp(19px, 4.4vw, 58px); }
 .volume-cover .page-title { margin-block: 9px 10px; }
 .volume-cover .intro { margin-bottom: 16px; }
+.contents-jump { align-self: flex-start; margin-top: 20px; }
+.section-picker { scroll-margin-block-start: 16px; }
 .volume-facts { display: flex; flex-wrap: wrap; column-gap: clamp(18px, 4vw, 48px); row-gap: 9px; padding-top: 12px; border-top: 1px solid var(--line); }
 .volume-facts > div { display: flex; flex-direction: column-reverse; gap: 1px; }
 .volume-facts dt { color: var(--muted); font-size: .73rem; font-weight: 700; }
@@ -97,6 +99,7 @@
   .volume-art { order: -1; padding: 7px 7px 0; }
   .volume-art .archive-image { min-height: 0; aspect-ratio: 1.9; }
   .volume-intro { padding-top: 12px; }
+  .contents-jump { width: 100%; }
   .volume-layout { grid-template-columns: 1fr; gap: 14px; }
   .section-picker { display: flex; flex-wrap: wrap; padding: 8px; }
   .section-picker h2 { width: 100%; }

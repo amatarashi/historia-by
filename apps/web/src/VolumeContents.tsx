@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { ArrowDownRight, ArrowLeft, ArrowRight, ArrowUpRight, BookOpen, Search, Shuffle } from 'lucide-react';
 import type { Book, Progress } from './api';
 import { ArchiveImage } from './ArchiveImage';
@@ -13,6 +13,7 @@ type Props = {
 };
 
 export default function VolumeContents({book, progress, online, busy, start}: Props) {
+  const contents = useRef<HTMLElement>(null);
   const [chapter, setChapter] = useState(book.sections[0]?.id ?? 'all');
   const [query, setQuery] = useState('');
   const [onlyReady, setOnlyReady] = useState(false);
@@ -52,13 +53,17 @@ export default function VolumeContents({book, progress, online, busy, start}: Pr
           <div><dt>С тестами</dt><dd>{testable}</dd></div>
           {online && <div><dt>Пройдено</dt><dd>{completed.size}</dd></div>}
         </dl>
+        <button type="button" className="btn secondary contents-jump" onClick={()=>{
+          contents.current?.focus({preventScroll:true});
+          contents.current?.scrollIntoView();
+        }}>К оглавлению <ArrowDownRight size={17}/></button>
       </div>
       {design && <figure className="volume-art"><ArchiveImage file={design.cover} priority/><figcaption>{design.caption}</figcaption></figure>}
     </header>
 
     <div className="volume-layout">
       <aside className="volume-sidebar">
-        <nav className="section-picker" aria-label="Разделы учебника">
+        <nav ref={contents} className="section-picker" tabIndex={-1} aria-label="Разделы учебника">
           <h2>Оглавление</h2>
           <button type="button" className="section-choice" aria-pressed={chapter==='all'} onClick={()=>pickSection('all')}>
             <BookOpen size={19}/><span>Все разделы</span>

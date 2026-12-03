@@ -2,16 +2,16 @@
 
 ## 1. Telegram
 
-1. Откройте [BotFather](https://t.me/BotFather), вызовите `/newbot` и укажите имя **historia.**. Попробуйте `HistoriaBYBot`. Ответ публичной страницы t.me сам по себе не подтверждает доступность имени. Варианты для проверки в BotFather — `HistoriaStudyBot`, `Historia10_11Bot`.
+1. Публичный бот — [@HistoriaBYBot](https://t.me/HistoriaBYBot), имя **Historia BY**. Для тестовой копии создайте отдельного бота через [BotFather](https://t.me/BotFather).
 2. Сохраните выданный токен локально. Получите свой числовой Telegram ID из доверенного источника.
-3. В BotFather установите `assets/bot-avatar.png` через `/setuserpic`. Через `/setdescription` укажите «Тесты по истории Беларуси и всемирной истории для 10–11 классов. Выбирай параграф, проходи тесты и следи за прогрессом.»
-4. Для `/setabouttext` используйте «История ближе, чем кажется. Бесплатные тесты для 10–11 классов.»
+3. В BotFather установите `assets/bot-avatar-historia.png` через `/setuserpic`. Через `/setdescription` укажите «Historia BY — история Беларуси и мира для 10–11 классов. Выбери учебник, найди нужный параграф и пройди один из вариантов теста. После теста можно разобрать ответы и следить за прогрессом.»
+4. Для `/setabouttext` используйте «История Беларуси и мира · 10–11 классы · тесты по параграфам».
 
 Текст для `/setcommands`:
 
 ```text
 start - Начать
-app - Открыть historia.
+app - Открыть Historia BY
 profile - Мой профиль
 stats - Мой прогресс
 help - Справка
@@ -55,7 +55,7 @@ $historiaBody = @{
 } | ConvertTo-Json -Compress
 Invoke-RestMethod "$historiaApi/setWebhook" -Method Post -ContentType 'application/json' -Body $historiaBody
 $historiaMenu = @{
-  menu_button = @{ type = 'web_app'; text = 'Открыть historia.'; web_app = @{ url = $historiaPages } }
+  menu_button = @{ type = 'web_app'; text = 'Открыть Historia BY'; web_app = @{ url = $historiaPages } }
 } | ConvertTo-Json -Depth 4 -Compress
 Invoke-RestMethod "$historiaApi/setChatMenuButton" -Method Post -ContentType 'application/json' -Body $historiaMenu
 Invoke-RestMethod "$historiaApi/getWebhookInfo"

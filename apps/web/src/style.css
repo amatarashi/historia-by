@@ -324,6 +324,18 @@ footer a:hover { color: var(--accent-ink); }
   .chapter .eyebrow strong { display: inline; margin-left: .3em; font-size: 1.05rem; }
   .quiz-cta button { width: 100%; }
 }
+@media (prefers-reduced-motion: no-preference) {
+  :root { scroll-behavior: smooth; }
+  .page-enter, .hero-figure { animation: content-enter 240ms ease-out both; }
+  .btn, .section-choice, .mobile-nav a, .mobile-nav a svg, .desktop-nav a {
+    transition: background-color 160ms ease, border-color 160ms ease, color 160ms ease;
+  }
+}
+@keyframes content-enter {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; scroll-behavior: auto !important; }
 }
