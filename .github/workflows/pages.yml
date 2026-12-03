@@ -20,8 +20,9 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm test
-      - run: npx playwright install --with-deps chromium
       - run: npm run e2e
+        env:
+          HISTORIA_USE_SYSTEM_CHROME: '1'
       - run: npm run build
         env:
           VITE_API_URL: ${{ vars.VITE_API_URL }}
