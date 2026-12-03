@@ -26,6 +26,7 @@ function questionCount(n:number) {
 }
 const topicsNames = ['От истоков','Время княжеств','Век перемен','Новейшая история'];
 const covers = ['willendorf', 'map-1613', 'station', 'minsk-1944'] as const;
+const volumeIndex = (book: Book) => (book.grade - 10) * 2 + book.part - 1;
 
 export function Notice({error}:{error:unknown}) {
   return <p className="notice error" role="alert">{errorText(error)}</p>;
@@ -35,14 +36,16 @@ export function Loading() {
 }
 function BookCards({books,progress}:{books:Book[];progress:Progress}) {
   return <div className="book-grid">{books.map(book=>{
-    const i=(book.grade-10)*2+book.part-1;
+    const i=volumeIndex(book);
     const cover=covers[i];
     const topicCount=book.sections.reduce((sum,s)=>sum+s.paragraphs.length,0);
     const completed=progress.topics.filter(t=>t.textbook===book.id).length;
     return <a key={book.id} className="book" href={'#/books/'+book.id}>
-      {cover && <ArchiveImage file={cover}/>}
-      <div className="book-copy">
+      <div className="book-art">
+        {cover && <ArchiveImage file={cover}/>}
         <span className="book-meta">{book.grade} КЛАСС · ЧАСТЬ {book.part}</span>
+      </div>
+      <div className="book-copy">
         <strong>{topicsNames[i] ?? book.subtitle}</strong><span className="book-era">{book.subtitle}</span>
         <span className="book-foot">{completed ? completed+' из '+topicCount+' тем' : topicCount+' тем'} <ArrowUpRight size={17}/></span>
       </div>
@@ -67,7 +70,7 @@ function Dashboard({books, session,start, busy}:{books:Book[];session?:Session;s
     {session?.announcements.map(x=><p className="notice" key={x.id}>{x.message}</p>)}
     <section className="section"><div className="section-head"><h2>Учебники</h2>
       <a href="#/books" className="subtle-link">Все темы <ArrowUpRight size={16}/></a></div><BookCards books={books} progress={p}/></section>
-    <section className="section">
+    <section className="section dashboard-progress">
       <div className="section-head"><h2>Ваш прогресс</h2><a href="#/progress" className="subtle-link">Статистика <ArrowUpRight size={16}/></a></div>
       <div className="stats">
         {[[BookOpen,p.tests,'Тестов пройдено'],[Target,p.accuracy===null?'—':p.accuracy+'%','Точность ответов'],[Flame,p.streak,'Серия дней']].map(([Stat,value,label])=>{
@@ -110,10 +113,17 @@ function Library({books,book,progress,online,busy,start}:{books:Book[];book?:Boo
 
 function Lesson({book,topic,session,busy,start}:{book:Book;topic:Paragraph;session?:Session;busy:boolean;start:(size:10|20,variant?:1|2)=>void}) {
   const history=session?.progress.history.filter(x=>x.targets.length===1&&x.targets[0]===topic.id) ?? [];
+  const cover=covers[volumeIndex(book)];
   return <><a className="subtle-link" href={'#/books/'+book.id}><ArrowLeft size={17}/> {book.grade} класс · Часть {book.part}</a>
-    <p className="eyebrow eyebrow-top">§ {topic.number} · С. {topic.first_page}–{topic.last_page}</p><h1 className="page-title tight">{topic.title}</h1>
-    {topic.summary&&<p className="intro">{topic.summary}</p>}
-    <p className="intro">{questionCount(topic.count)} в банке параграфа</p>
+    <header className={cover ? 'lesson-header illustrated' : 'lesson-header'}>
+      <div className="lesson-copy">
+        <p className="eyebrow">§ {topic.number} · С. {topic.first_page}–{topic.last_page}</p>
+        <h1 className="page-title tight">{topic.title}</h1>
+        {topic.summary&&<p className="intro">{topic.summary}</p>}
+      </div>
+      {cover && <ArchiveImage file={cover}/>}
+    </header>
+    <p className="intro lesson-count">{questionCount(topic.count)} в банке параграфа</p>
       {session?.active&&<div className="notice">У вас есть незавершённый тест. <a href={'#/attempt/'+session.active}>Продолжить <ArrowRight size={15}/></a></div>}
       {topic.count<10 ? <p className="notice">Тесты по параграфу ещё готовятся.</p> : <>
         {topic.count>=20&&<section className="section"><div className="section-head"><h2>Варианты теста</h2></div>

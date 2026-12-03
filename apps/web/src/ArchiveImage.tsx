@@ -14,7 +14,7 @@ export function ArchiveImage({file, alt = ''}: {file: ArchiveFile; alt?: string}
   const url = (width: number, format: string) => assets[`./assets/archive/${file}-${width}.${format}`];
   const srcSet = (format: string) => widths.map(width => `${url(width, format)} ${width}w`).join(', ');
 
-  return <picture className="archive-image">
+  return <picture className="archive-image" data-art={file}>
     <source type="image/avif" srcSet={srcSet('avif')} sizes={sizes}/>
     <img alt={alt} src={url(widths[0], 'webp')} srcSet={srcSet('webp')} sizes={sizes}
       width={widths[1]} height={hero ? 600 : 480}
