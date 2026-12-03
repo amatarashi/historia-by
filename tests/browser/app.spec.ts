@@ -57,10 +57,25 @@ test('guest catalog fits a small mobile viewport and the theme switch works',asy
     await shoot(page,'01-home-desktop');
     await page.setViewportSize({width:390,height:844});
   }
+  await expect(page.getByRole('tab',{name:'Время княжеств'})).toHaveAttribute('aria-selected','true');
+  await expect(page.getByRole('link',{name:'Открыть экспозицию'})).toHaveAttribute('href','#/books/10-2');
+  await page.getByRole('button',{name:'Следующая экспозиция'}).click();
+  await expect(page.getByRole('tab',{name:'Век перемен'})).toHaveAttribute('aria-selected','true');
+  await expect(page.getByRole('img',{name:'Виленский вокзал · цветная реконструкция'})).toBeVisible();
+  await page.locator('.hero-figure img').evaluate(img=>(img as HTMLImageElement).decode());
+  await shoot(page,'01-station');
+  await page.getByRole('tab',{name:'Век перемен'}).press('ArrowRight');
+  await expect(page.getByRole('tab',{name:'Новейшая история'})).toBeFocused();
+  await expect(page.getByRole('link',{name:'Открыть экспозицию'})).toHaveAttribute('href','#/books/11-2');
   await page.getByRole('button',{name:'Переключить тему'}).click();
   await expect(page.locator('html')).toHaveAttribute('data-theme','light');
   await page.getByRole('navigation',{name:'Основная навигация'}).getByText('Учебники').click();
   await expect(page.locator('.book img')).toHaveCount(4);
+  await page.getByRole('button',{name:'11 класс',exact:true}).click();
+  await expect(page.locator('.book')).toHaveCount(2);
+  await expect(page.getByRole('button',{name:'11 класс',exact:true})).toHaveAttribute('aria-pressed','true');
+  await page.getByRole('button',{name:'Все классы',exact:true}).click();
+
   for(const image of await page.locator('.book img').all()){
     await image.scrollIntoViewIfNeeded();
     await expect.poll(()=>image.evaluate(img=>(img as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
@@ -79,7 +94,7 @@ test('guest catalog fits a small mobile viewport and the theme switch works',asy
   await expect(page.getByRole('heading',{name:'Оформление'})).toBeVisible();
   await shoot(page,'07-profile-light');
   await page.getByRole('link',{name:'Источники изображений'}).click();
-  await expect(page.getByRole('link',{name:'CC BY 4.0'})).toBeVisible();
+  await expect(page.getByRole('link',{name:'CC BY-SA 4.0',exact:true}).first()).toBeVisible();
   await shoot(page,'08-image-credits');
 });
 test('numbered tests resume after reload and recover after interrupted submission',async({page})=>{

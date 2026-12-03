@@ -6,6 +6,7 @@ import { type Attempt, type Book, type Paragraph, type Progress, type Session, t
   apiAvailable, launchData, emptyProgress, publicCatalog, setStudentPreview } from './api';
 import icon from './assets/icon.svg';
 import { ArchiveImage } from './ArchiveImage';
+import Exhibition, { volumeDesign } from './Exhibition';
 
 const Quiz = lazy(()=>import('./Quiz'));
 const Profile = lazy(()=>import('./Profile'));
@@ -24,9 +25,6 @@ function questionCount(n:number) {
   const noun=lastTwo>=11&&lastTwo<=14?'вопросов':end===1?'вопрос':end>=2&&end<=4?'вопроса':'вопросов';
   return n+' '+noun;
 }
-const topicsNames = ['От истоков','Время княжеств','Век перемен','Новейшая история'];
-const covers = ['willendorf', 'map-1613', 'station', 'minsk-1944'] as const;
-const volumeIndex = (book: Book) => (book.grade - 10) * 2 + book.part - 1;
 
 export function Notice({error}:{error:unknown}) {
   return <p className="notice error" role="alert">{errorText(error)}</p>;
@@ -35,38 +33,35 @@ export function Loading() {
   return <div className="loading" role="status" aria-label="Загрузка"><span/><span/><span/></div>;
 }
 function BookCards({books,progress}:{books:Book[];progress:Progress}) {
-  return <div className="book-grid">{books.map(book=>{
-    const i=volumeIndex(book);
-    const cover=covers[i];
+  const [grade,setGrade]=useState<number|null>(null);
+  const groups=[...new Set(books.map(book=>book.grade))].sort();
+  const shown=grade===null ? books : books.filter(book=>book.grade===grade);
+  return <>
+    {groups.length>1&&<div className="grade-filter" role="group" aria-label="Фильтр по классу">
+      {[null,...groups].map(group=><button type="button" key={group??'all'} aria-pressed={group===grade}
+        onClick={()=>setGrade(group)}>{group===null?'Все классы':group+' класс'}</button>)}
+    </div>}
+    <div className="book-grid">{shown.map(book=>{
+    const design=volumeDesign(book);
     const topicCount=book.sections.reduce((sum,s)=>sum+s.paragraphs.length,0);
     const completed=progress.topics.filter(t=>t.textbook===book.id).length;
-    return <a key={book.id} className="book" href={'#/books/'+book.id}>
+    return <a key={book.id} className="book" data-tone={design?.tone} href={'#/books/'+book.id}>
       <div className="book-art">
-        {cover && <ArchiveImage file={cover}/>}
+        {design && <ArchiveImage file={design.cover}/>}
         <span className="book-meta">{book.grade} КЛАСС · ЧАСТЬ {book.part}</span>
       </div>
       <div className="book-copy">
-        <strong>{topicsNames[i] ?? book.subtitle}</strong><span className="book-era">{book.subtitle}</span>
-        <span className="book-foot">{completed ? completed+' из '+topicCount+' тем' : topicCount+' тем'} <ArrowUpRight size={17}/></span>
+        <strong>{design?.title ?? book.subtitle}</strong><span className="book-era">{book.subtitle}</span>
+        <span className="book-foot">{completed ? completed+' из '+topicCount+' тем' : topicCount+' тем'} <span className="book-arrow"><ArrowUpRight size={17}/></span></span>
       </div>
     </a>;
-  })}</div>;
+  })}</div></>;
 }
 
 function Dashboard({books, session,start, busy}:{books:Book[];session?:Session;start:()=>void;busy:boolean}) {
   const p=session?.progress ?? emptyProgress;
   return <>
-    <section className="hero">
-      <div className="hero-copy"><p className="eyebrow">ИСТОРИЯ БЕЛАРУСИ И МИРА</p>
-        <h1>История ближе,<br/><em>чем кажется.</em></h1>
-        <p className="hero-description">Выберите тему из школьной программы и проверьте себя.</p>
-        <a className="btn accent" href={session?.active?'#/attempt/'+session.active:'#/books'}>{session?.active?'Продолжить тест':'Выбрать учебник'}<ArrowRight size={18}/></a>
-      </div>
-      <figure className="hero-figure">
-        <ArchiveImage file="mir" alt="Мирский замок на фотографии Яна Булгака"/>
-        <figcaption className="figure-label">Мирский замок, 1925 <a href="#/sources">Ян Булгак</a></figcaption>
-      </figure>
-    </section>
+    <Exhibition books={books} attempt={session?.active}/>
     {session?.announcements.map(x=><p className="notice" key={x.id}>{x.message}</p>)}
     <section className="section"><div className="section-head"><h2>Учебники</h2>
       <a href="#/books" className="subtle-link">Все темы <ArrowUpRight size={16}/></a></div><BookCards books={books} progress={p}/></section>
@@ -98,6 +93,11 @@ function Library({books,book,progress,online,busy,start}:{books:Book[];book?:Boo
   return <><a href="#/books" className="subtle-link"><ArrowLeft size={17}/> Все учебники</a>
     <h1 className="page-title">{book.grade} класс · Часть {book.part}</h1><p className="intro">{book.subtitle}</p>
     <label className="search"><Search size={20}/><input aria-label="Поиск параграфов" placeholder="Найти параграф" value={query} onChange={e=>search(e.target.value)}/></label>
+    {book.grade===10&&book.part===2&&<details className="archive-detail">
+      <summary>Карта Великого княжества Литовского, 1613 <ArrowDownRight size={18}/></summary>
+      <ArchiveImage file="map-1613" alt="Карта Великого княжества Литовского Томаша Маковского"/>
+      <a className="subtle-link" href="https://commons.wikimedia.org/wiki/File:Mapa_1613.jpg">Оригинал карты в полном размере <ArrowUpRight size={15}/></a>
+    </details>}
     {online&&all.some(p=>p.count>0)&&<div className="feature"><Shuffle/><div><strong>Случайный тест</strong><p>{items.length ? 'Выбрано тем: '+items.length : 'Выберите параграфы или начните тест по всему учебнику.'}</p></div>
       <button className="btn secondary" disabled={busy||count<10} onClick={()=>start({book:book.id,paragraphs:items,size:10})}>10 вопросов</button>
       <button className="btn secondary" disabled={busy||count<20} onClick={()=>start({book:book.id,paragraphs:items,size:20})}>20 вопросов</button></div>}
@@ -113,15 +113,15 @@ function Library({books,book,progress,online,busy,start}:{books:Book[];book?:Boo
 
 function Lesson({book,topic,session,busy,start}:{book:Book;topic:Paragraph;session?:Session;busy:boolean;start:(size:10|20,variant?:1|2)=>void}) {
   const history=session?.progress.history.filter(x=>x.targets.length===1&&x.targets[0]===topic.id) ?? [];
-  const cover=covers[volumeIndex(book)];
+  const design=volumeDesign(book);
   return <><a className="subtle-link" href={'#/books/'+book.id}><ArrowLeft size={17}/> {book.grade} класс · Часть {book.part}</a>
-    <header className={cover ? 'lesson-header illustrated' : 'lesson-header'}>
+    <header className={design ? 'lesson-header illustrated' : 'lesson-header'} data-tone={design?.tone}>
       <div className="lesson-copy">
         <p className="eyebrow">§ {topic.number} · С. {topic.first_page}–{topic.last_page}</p>
         <h1 className="page-title tight">{topic.title}</h1>
         {topic.summary&&<p className="intro">{topic.summary}</p>}
       </div>
-      {cover && <ArchiveImage file={cover}/>}
+      {design && <ArchiveImage file={design.cover}/>}
     </header>
     <p className="intro lesson-count">{questionCount(topic.count)} в банке параграфа</p>
       {session?.active&&<div className="notice">У вас есть незавершённый тест. <a href={'#/attempt/'+session.active}>Продолжить <ArrowRight size={15}/></a></div>}

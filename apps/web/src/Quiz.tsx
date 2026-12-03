@@ -100,7 +100,11 @@ function QuestionForm({attempt}:{attempt:Extract<Attempt,{done:false}>}) {
         })}</div>}
       </fieldset>
       {submit.error&&<><Notice error={submit.error}/><button type="button" className="btn secondary" onClick={()=>void cache.invalidateQueries({queryKey:['attempt',id]})}>Проверить состояние теста</button></>}
-      <div className="quiz-cta"><p className="hint">После подтверждения изменить ответ нельзя.</p>
+      <div className="quiz-cta">
+        <p className="hint" aria-live="polite">
+          {q.kind==='multiple'&&multiple.length ? 'Выбрано вариантов: '+multiple.length+'. ' : null}
+          После подтверждения изменить ответ нельзя.
+        </p>
         <button className="btn accent" disabled={!ready||submit.isPending} type="submit">{submit.isPending?'Сохраняем…':'Подтвердить ответ'}<ArrowRight size={18}/></button></div>
     </form>
   </>;
