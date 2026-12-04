@@ -95,16 +95,21 @@ test('guest catalog fits a small mobile viewport and the theme switch works',asy
     await page.setViewportSize({width:390,height:844});
   }
   await sections.getByRole('button',{name:'Все разделы'}).click();
+  const rows=page.locator('.contents-row');
+  const testable=await rows.filter({has:page.getByText('Есть тесты',{exact:true})}).count();
+  expect(testable).toBeGreaterThan(0);
+  expect(testable).toBeLessThan(await rows.count());
   await page.getByRole('button',{name:'С тестами',exact:true}).click();
   await expect(page.getByRole('button',{name:'С тестами',exact:true})).toHaveAttribute('aria-pressed','true');
-  await expect(page.locator('.contents-row')).toHaveCount(1);
+  await expect(rows).toHaveCount(testable);
+  await expect(rows.filter({has:page.getByText('Есть тесты',{exact:true})})).toHaveCount(testable);
   await page.getByRole('button',{name:'С тестами',exact:true}).click();
   await page.getByRole('textbox',{name:'Поиск параграфов'}).fill('Происхождение');
   await expect(page.getByRole('link',{name:/Происхождение человека/})).toBeVisible();
   await expect(page.getByRole('link',{name:/Древнейшие верования/})).toHaveCount(0);
   await shoot(page,'02-library-light');
   await page.getByRole('link',{name:/Происхождение человека/}).click();
-  await expect(page.getByText('20 вопросов в банке параграфа')).toBeVisible();
+  await expect(page.getByText('40 вопросов в банке параграфа')).toBeVisible();
   await shoot(page,'03-variants');
   await page.getByRole('navigation',{name:'Основная навигация'}).getByText('Профиль').click();
   await expect(page.getByRole('heading',{name:'Оформление'})).toBeVisible();
