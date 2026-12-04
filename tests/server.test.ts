@@ -87,7 +87,16 @@ describe('PostgreSQL: owner, quiz and user data',()=>{
     const b=await s.api(uid,'start',{mode:'test',size:10,paragraphs:[paragraph],variant:2});
     const second=await finish(uid,b,'b');
     expect(second.result.correct).toBe(0);
-    expect(new Set([...first.result.review,...second.result.review].map((x:any)=>x.prompt)).size).toBe(20);
+    const extraUser=uid+10;
+    await s.api(extraUser,'bootstrap');
+    const extraReviews=[];
+    for (const variant of [3,4]) {
+      const next=await s.api(extraUser,'start',{mode:'test',size:10,paragraphs:[paragraph],variant});
+      expect(next).toMatchObject({size:10,done:false,title:expect.stringContaining('Вариант '+variant)});
+      extraReviews.push(...(await finish(extraUser,next)).result.review);
+    }
+    expect(new Set([...first.result.review,...second.result.review,...extraReviews].map((x:any)=>x.prompt)).size).toBe(40);
+    expect(await s.api(extraUser,'start',{mode:'test',size:20,paragraphs:[paragraph],variant:3})).toEqual({error:'insufficient',available:42});
     const p=(await s.api(uid,'bootstrap')).progress;
     expect(p).toMatchObject({tests:2,answers:20,accuracy:50,streak:1,mistakes:10});
     expect(p.achievements).toContainEqual(expect.objectContaining({id:'perfect',earned:true}));

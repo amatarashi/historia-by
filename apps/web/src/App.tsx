@@ -94,9 +94,12 @@ function Library({books,book,progress,online,busy,start}:{books:Book[];book?:Boo
   </div>;
 }
 
-function Lesson({book,topic,session,busy,start}:{book:Book;topic:Paragraph;session?:Session;busy:boolean;start:(size:10|20,variant?:1|2)=>void}) {
+function Lesson({book,topic,session,busy,start}:{book:Book;topic:Paragraph;session?:Session;busy:boolean;start:(size:10|20,variant?:number)=>void}) {
   const history=session?.progress.history.filter(x=>x.targets.length===1&&x.targets[0]===topic.id) ?? [];
   const design=volumeDesign(book);
+  const shortVariants=Math.min(6,Math.floor(topic.count/10));
+  const longVariants=topic.count>=40?Math.min(6,Math.floor(topic.count/20)):0;
+  const cannotStart=busy||!session||!!session.active;
   return <><a className="subtle-link" href={'#/books/'+book.id}><ArrowLeft size={17}/> {book.grade} класс · Часть {book.part}</a>
     <header className={design ? 'lesson-header illustrated' : 'lesson-header'} data-tone={design?.tone}>
       <div className="lesson-copy">
@@ -109,12 +112,12 @@ function Lesson({book,topic,session,busy,start}:{book:Book;topic:Paragraph;sessi
     <p className="intro lesson-count">{questionCount(topic.count)} в банке параграфа</p>
       {session?.active&&<div className="notice">У вас есть незавершённый тест. <a href={'#/attempt/'+session.active}>Продолжить <ArrowRight size={15}/></a></div>}
       {topic.count<10 ? <p className="notice">Тесты по параграфу ещё готовятся.</p> : <>
-        {topic.count>=20&&<section className="section"><div className="section-head"><h2>Варианты теста</h2></div>
-          <div className="variant-grid">{([1,2] as const).map(n=><article key={n} className="variant">
+        {shortVariants>=2&&<section className="section"><div className="section-head"><h2>Варианты теста</h2></div>
+          <div className="variant-grid">{Array.from({length:shortVariants},(_,index)=>index+1).map(n=><article key={n} className="variant">
             <h3>Вариант {n}</h3>
-            <p>{topic.count>=40?'10 или 20 вопросов':'10 вопросов'}</p>
-            <div className="actions"><button className="btn accent" disabled={busy||!session||!!session.active} onClick={()=>start(10,n)}>{topic.count>=40?'10 вопросов':'Начать'}<ArrowRight size={16}/></button>
-              {topic.count>=40&&<button className="btn secondary" disabled={busy||!session||!!session.active} onClick={()=>start(20,n)}>20 вопросов</button>}</div>
+            <p>{n<=longVariants?'10 или 20 вопросов':'10 вопросов'}</p>
+            <div className="actions"><button className="btn accent" disabled={cannotStart} onClick={()=>start(10,n)}>{n<=longVariants?'10 вопросов':'Начать'}<ArrowRight size={16}/></button>
+              {n<=longVariants&&<button className="btn secondary" disabled={cannotStart} onClick={()=>start(20,n)}>20 вопросов</button>}</div>
           </article>)}</div><p className="hint">Варианты одной длины содержат разные вопросы.</p></section>}
         <section className="section"><div className="section-head"><h2>Случайная подборка</h2></div>
           <div className="actions"><button className="btn secondary" disabled={busy||!session||!!session.active} onClick={()=>start(10)}><Shuffle size={17}/>10 вопросов</button>

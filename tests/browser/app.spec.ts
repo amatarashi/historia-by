@@ -108,7 +108,8 @@ test('guest catalog fits a small mobile viewport and the theme switch works',asy
   await expect(page.getByRole('link',{name:/Древнейшие верования/})).toHaveCount(0);
   await shoot(page,'02-library-light');
   await page.getByRole('link',{name:/Происхождение человека/}).click();
-  await expect(page.getByText('40 вопросов в банке параграфа')).toBeVisible();
+  await expect(page.getByText('60 вопросов в банке параграфа')).toBeVisible();
+  await expect(page.getByRole('heading',{name:'Вариант 6',exact:true})).toBeVisible();
   await shoot(page,'03-variants');
   await page.getByRole('navigation',{name:'Основная навигация'}).getByText('Профиль').click();
   await expect(page.getByRole('heading',{name:'Оформление'})).toBeVisible();

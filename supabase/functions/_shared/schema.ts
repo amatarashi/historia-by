@@ -30,7 +30,7 @@ const schemas = {
   attempt: z.object({ ...base,...attempt }),
   confirm: z.object({ ...base,...attempt,position: z.number().int().min(1).max(20), answer }),
   start: z.object({ ...base, mode: z.enum(['test','practice']), size: z.union([z.literal(10),z.literal(20)]),
-    paragraphs: z.array(slug).max(100).optional(), book: slug.optional(), variant: z.union([z.literal(1),z.literal(2)]).optional() }),
+    paragraphs: z.array(slug).max(100).optional(), book: slug.optional(), variant: z.number().int().min(1).max(6).optional() }),
   settings: z.object({ ...base, theme: z.enum(['auto','light','dark']).optional(), notices: z.boolean().optional() }),
   'admin.overview': z.object({}),
   'admin.questions': z.object({ search: z.string().trim().max(120).optional(), paragraph: slug.optional(),
