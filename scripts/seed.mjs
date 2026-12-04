@@ -75,8 +75,15 @@ export async function writeSeed() {
   const lines=bank.map(q=>`select historia.save_question(${sqlVal(JSON.stringify(q))}::jsonb) where not exists (select from historia.questions where id=${sqlVal(q.id)});`);
   await mkdir(dirname(generated),{recursive:true});
   await writeFile(generated,['begin;',catalogSql(),...lines,'commit;',''].join('\n'),'utf8');
-  const coverage = Object.fromEntries(Object.entries(summaries).map(([id,summary])=>
-    [id,{summary,count:bank.filter(q=>q.paragraph===id&&q.status==='published').length}]));
+  const counts = new Map();
+  for (const question of bank) {
+    if (question.status === 'published') {
+      counts.set(question.paragraph, (counts.get(question.paragraph) ?? 0) + 1);
+    }
+  }
+  const coverage = Object.fromEntries(Object.keys(pages)
+    .filter(id => counts.has(id) || Object.hasOwn(summaries, id))
+    .map(id => [id, { summary: summaries[id] ?? '', count: counts.get(id) ?? 0 }]));
   await writeFile(resolve(root,'packages/shared/coverage.json'),JSON.stringify(coverage,null,2)+'\n','utf8');
   return {generated,bank};
 }

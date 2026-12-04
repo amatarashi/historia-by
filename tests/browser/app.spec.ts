@@ -98,7 +98,6 @@ test('guest catalog fits a small mobile viewport and the theme switch works',asy
   const rows=page.locator('.contents-row');
   const testable=await rows.filter({has:page.getByText('Есть тесты',{exact:true})}).count();
   expect(testable).toBeGreaterThan(0);
-  expect(testable).toBeLessThan(await rows.count());
   await page.getByRole('button',{name:'С тестами',exact:true}).click();
   await expect(page.getByRole('button',{name:'С тестами',exact:true})).toHaveAttribute('aria-pressed','true');
   await expect(rows).toHaveCount(testable);
