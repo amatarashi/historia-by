@@ -20,7 +20,13 @@ async function telegram(page:Page,user:number,invalid=false){
   init.set('hash',invalid?'0'.repeat(64):createHmac('sha256',secret).update([...init].map(([k,v])=>k+'='+v).join('\n')).digest('hex'));
   await page.route('https://telegram.org/**',route=>route.abort());
   await page.addInitScript(raw=>{
-    (window as any).Telegram={WebApp:{initData:raw,colorScheme:'dark',ready(){},expand(){},onEvent(){},offEvent(){},
+    const listeners=new Map<string,()=>void>();
+    (window as any).Telegram={WebApp:{initData:raw,colorScheme:'dark',ready(){},expand(){},
+      isVersionAtLeast(){return true;},isFullscreen:false,
+      requestFullscreen(){this.isFullscreen=true;listeners.get('fullscreenChanged')?.();},
+      exitFullscreen(){this.isFullscreen=false;listeners.get('fullscreenChanged')?.();},
+      onEvent(name:string,listener:()=>void){listeners.set(name,listener);},
+      offEvent(name:string){listeners.delete(name);},
       BackButton:{show(){},hide(){},onClick(){},offClick(){}},HapticFeedback:{impactOccurred(){}}}};
   },init.toString());
   await page.route('https://historia.test/api',async route=>{
@@ -117,6 +123,15 @@ test('guest catalog fits a small mobile viewport and the theme switch works',asy
   await page.getByRole('link',{name:'Источники изображений'}).click();
   await expect(page.getByRole('link',{name:'CC BY-SA 4.0',exact:true}).first()).toBeVisible();
   await shoot(page,'08-image-credits');
+});
+test('Telegram fullscreen can be entered and exited from the same page',async({page})=>{
+  await telegram(page,504);
+  await page.setViewportSize({width:1440,height:900});
+  await page.goto('/#/books/10-1/10-1-1');
+  await page.getByRole('button',{name:'На весь экран',exact:true}).click();
+  await page.getByRole('button',{name:'Выйти из полноэкранного режима'}).click();
+  await expect(page.getByRole('button',{name:'На весь экран',exact:true})).toBeVisible();
+  await expect(page).toHaveURL(/#\/books\/10-1\/10-1-1$/);
 });
 test('numbered tests resume after reload and recover after interrupted submission',async({page})=>{
   await telegram(page,501);

@@ -61,6 +61,11 @@ small { display: block; color: var(--muted); font-size: .79rem; }
 .brand img { flex: none; }
 .brand span { color: var(--accent-ink); }
 .top-actions { display: flex; gap: 6px; align-items: center; }
+.fullscreen-button span { display: none; }
+@media (min-width: 1000px) {
+  .circle.fullscreen-button { display: inline-flex; gap: 8px; width: auto; padding-inline: 12px; }
+  .fullscreen-button span { display: inline; white-space: nowrap; font-size: .79rem; font-weight: 750; }
+}
 .desktop-nav { display: flex; align-items: center; gap: 3px; padding: 4px; background: var(--surface); border: 1px solid var(--line); border-radius: 13px; }
 .desktop-nav a { display: grid; align-items: center; min-height: 38px; padding-inline: clamp(10px, 1.65vw, 23px); border-radius: 9px; font-size: .85rem; font-weight: 750; color: var(--muted); }
 .desktop-nav a[aria-current] { color: var(--accent-ink); background: var(--selected); }

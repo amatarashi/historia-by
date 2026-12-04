@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect, useLayoutEffect, useState } from 'react';
 import { useQuery, useQueryClient, useMutation } from '@tanstack/react-query';
 import { ArrowDownRight, ArrowLeft, ArrowRight, ArrowUpRight, BookOpen, ChartNoAxesColumn, Expand,
-  Flame, Home, Moon, Settings2, Shuffle, Sun, Target, UserRound } from 'lucide-react';
+  Flame, Home, Minimize, Moon, Settings2, Shuffle, Sun, Target, UserRound } from 'lucide-react';
 import { type Attempt, type Book, type Paragraph, type Progress, type Session, type Theme, telegram, call,
   apiAvailable, launchData, emptyProgress, publicCatalog, setStudentPreview } from './api';
 import icon from './assets/icon.svg';
@@ -20,6 +20,27 @@ const localTheme = () => (['auto','dark','light'].includes(localStorage.getItem(
   localStorage.getItem('historia-theme') : 'auto') as Theme;
 const go = (path:string) => { window.location.hash=path; };
 const current = () => window.location.hash.replace(/^#/,'') || '/';
+
+function FullscreenButton() {
+  const app = telegram();
+  const [fullscreen, setFullscreen] = useState(Boolean(app?.isFullscreen));
+
+  useEffect(() => {
+    if (!app) return;
+    const sync = () => setFullscreen(Boolean(app.isFullscreen));
+    sync();
+    app.onEvent('fullscreenChanged', sync);
+    return () => app.offEvent('fullscreenChanged', sync);
+  }, [app]);
+
+  if (!app?.isVersionAtLeast?.('8.0') || !app.requestFullscreen || !app.exitFullscreen) return null;
+  const label = fullscreen ? 'Выйти из полноэкранного режима' : 'На весь экран';
+  return <button type="button" className="circle fullscreen-button" aria-label={label} title={label}
+    onClick={() => app.isFullscreen ? app.exitFullscreen?.() : app.requestFullscreen?.()}>
+    {fullscreen ? <Minimize size={18}/> : <Expand size={18}/>}
+    <span aria-hidden="true">{fullscreen ? 'В окно' : 'На весь экран'}</span>
+  </button>;
+}
 const errorText = (error:unknown) => error instanceof Error ? error.message : 'Не удалось загрузить данные.';
 function questionCount(n:number) {
   const end=n%10, lastTwo=n%100;
@@ -183,7 +204,7 @@ export default function App() {
       <div className="top-actions">
         {preview&&<button className="btn secondary small" onClick={()=>togglePreview(false)}>Выйти из просмотра</button>}
         {active?.role==='OWNER'&&<a className="circle" href="#/admin" aria-label="Панель владельца"><Settings2 size={19}/></a>}
-        {hasLaunch&&telegram()?.isVersionAtLeast?.('8.0')&&<button className="circle" aria-label="На весь экран" onClick={()=>telegram()?.requestFullscreen?.()}><Expand size={18}/></button>}
+        {hasLaunch&&<FullscreenButton/>}
         <button className="circle" onClick={()=>applyTheme(resolvedTheme==='dark'?'light':'dark')} aria-label="Переключить тему">{resolvedTheme==='dark'?<Sun size={18}/>:<Moon size={18}/>}</button>
       </div>
     </div></header>

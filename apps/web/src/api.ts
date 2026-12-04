@@ -23,7 +23,8 @@ export type Session = {role:'OWNER'|'STUDENT';settings:Settings;progress:Progres
 
 type TelegramWebApp = {
   initData:string; colorScheme:'light'|'dark'; ready():void; expand():void; openTelegramLink(url:string):void;
-  requestFullscreen?():void; isVersionAtLeast?(version:string):boolean;
+  isFullscreen?:boolean; requestFullscreen?():void; exitFullscreen?():void;
+  isVersionAtLeast?(version:string):boolean;
   BackButton:{show():void;hide():void;onClick(f:()=>void):void;offClick(f:()=>void):void};
   HapticFeedback?:{impactOccurred(style:'light'):void};
   onEvent(event:string,listener:()=>void):void;offEvent(event:string,listener:()=>void):void;
