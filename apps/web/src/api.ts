@@ -23,6 +23,7 @@ export type Session = {role:'OWNER'|'STUDENT';settings:Settings;progress:Progres
 
 type TelegramWebApp = {
   initData:string; colorScheme:'light'|'dark'; ready():void; expand():void; openTelegramLink(url:string):void;
+  openLink?(url:string):void;
   isFullscreen?:boolean; requestFullscreen?():void; exitFullscreen?():void;
   isVersionAtLeast?(version:string):boolean;
   BackButton:{show():void;hide():void;onClick(f:()=>void):void;offClick(f:()=>void):void};
@@ -63,20 +64,36 @@ export class ApiError extends Error {
 }
 
 export async function call<T>(action:string,input:Record<string,unknown>={},signal?:AbortSignal):Promise<T> {
-  if (!configured || !launchData()) throw new ApiError('telegram_auth');
-  let response:Response;
+  const credentials = launchData();
+  if (!configured || !credentials) throw new ApiError('telegram_auth');
+  const controller = new AbortController();
+  const cancel = () => controller.abort(signal?.reason);
+  if (signal?.aborted) cancel();
+  else signal?.addEventListener('abort',cancel,{once:true});
+  const timeout = window.setTimeout(() => controller.abort(),18_000);
   try {
-    response=await fetch(configured,{
-      method:'POST',signal,headers:{'Content-Type':'application/json','X-Telegram-Init-Data':launchData()},
+    const response=await fetch(configured,{
+      method:'POST',signal:controller.signal,headers:{'Content-Type':'application/json','X-Telegram-Init-Data':credentials},
       body:JSON.stringify({action,input:{...input,preview:studentPreview}}),
     });
+    const value:unknown = await response.json().catch(error => {
+      if (controller.signal.aborted) throw error;
+      return null;
+    });
+    if (!value || typeof value !== 'object') throw new ApiError('server');
+    const payload = value as {error?: unknown;issues?: unknown};
+    if (!response.ok || typeof payload.error === 'string') {
+      const issues = Array.isArray(payload.issues) ? payload.issues.filter((issue): issue is string => typeof issue === 'string') : undefined;
+      throw new ApiError(typeof payload.error === 'string' ? payload.error : 'server',issues);
+    }
+    return value as T;
   } catch (e) {
-    if (signal?.aborted) throw e;
+    if (signal?.aborted || e instanceof ApiError) throw e;
     throw new ApiError('network');
+  } finally {
+    window.clearTimeout(timeout);
+    signal?.removeEventListener('abort',cancel);
   }
-  const value=await response.json().catch(()=>null);
-  if (!response.ok || value===null) throw new ApiError(value?.error ?? 'server',value?.issues);
-  return value as T;
 }
 
 export const publicCatalog:Book[] = catalog.map(book=>({...book,published:true,sections:book.sections.map(section=>({

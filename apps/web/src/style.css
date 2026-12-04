@@ -111,7 +111,6 @@ small { display: block; color: var(--muted); font-size: .79rem; }
 .hero-figure { grid-area: figure; position: relative; margin: 12px; min-height: 240px; overflow: hidden; background: var(--line); }
 .hero-figure .archive-image, .hero-figure img { position: absolute; inset: 0; width: 100%; height: 100%; }
 .hero-figure img { object-fit: cover; object-position: 58% 20%; }
-.hero-figure [data-art='willendorf'] img { object-position: 50% 35%; }
 .exhibit-panel { grid-area: panel; position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 3px 10px; align-items: center; margin-inline: clamp(24px, 4vw, 56px); padding: 14px 0 17px; border-top: 1px solid var(--line); }
 .exhibit-kicker, .exhibit-panel h2, .exhibit-panel p, .exhibit-credit { grid-column: 1; }
 .exhibit-kicker { display: flex; gap: 6px; align-items: center; color: var(--accent-ink); font-weight: 750; font-size: .72rem; }
@@ -167,8 +166,6 @@ small { display: block; color: var(--muted); font-size: .79rem; }
 .lesson-copy .intro { margin-bottom: 0; }
 .lesson-header > .archive-image { position: relative; background: var(--surface); }
 .lesson-header > .archive-image img { position: absolute; width: 100%; height: 100%; object-fit: cover; }
-.lesson-header > .archive-image[data-art='willendorf'] { background: #0c0e0e; }
-.lesson-header > .archive-image[data-art='willendorf'] img { object-fit: contain; }
 
 .lesson-count { margin-top: 12px; }
 

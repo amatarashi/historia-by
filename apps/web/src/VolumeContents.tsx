@@ -2,6 +2,7 @@ import { useRef, useState } from 'react';
 import { ArrowDownRight, ArrowLeft, ArrowRight, ArrowUpRight, BookOpen, Search, Shuffle } from 'lucide-react';
 import type { Book, Progress } from './api';
 import { ArchiveImage } from './ArchiveImage';
+import { ExternalLink } from './ExternalLink';
 import { volumeDesign } from './Exhibition';
 
 type Props = {
@@ -79,7 +80,7 @@ export default function VolumeContents({book, progress, online, busy, start}: Pr
         {book.id==='10-2'&&<details className="archive-detail">
           <summary>Карта ВКЛ, 1613 <ArrowDownRight size={17}/></summary>
           <ArchiveImage file="map-1613" alt="Карта Великого княжества Литовского Томаша Маковского"/>
-          <a className="subtle-link" href="https://commons.wikimedia.org/wiki/File:Mapa_1613.jpg">Карта в полном размере <ArrowUpRight size={15}/></a>
+          <ExternalLink className="subtle-link" href="https://commons.wikimedia.org/wiki/File:Mapa_1613.jpg">Карта в полном размере <ArrowUpRight size={15}/></ExternalLink>
         </details>}
       </aside>
 

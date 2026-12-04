@@ -12,7 +12,7 @@ type VolumeDesign = {
 };
 
 const volumes: Record<string, VolumeDesign> = {
-  '10-1': { title: 'От истоков', cover: 'willendorf', hero: 'willendorf', tone: 'amber', caption: 'Виллендорфская Венера' },
+  '10-1': { title: 'От истоков', cover: 'pripyat', hero: 'pripyat', tone: 'amber', caption: 'Древняя стоянка на Припяти · иллюстрация' },
   '10-2': { title: 'Время княжеств', cover: 'mir', hero: 'mir', tone: 'cobalt', caption: 'Мирский замок · цифровая иллюстрация' },
   '11-1': { title: 'Век перемен', cover: 'station', hero: 'station', tone: 'teal', caption: 'Виленский вокзал · цветная реконструкция' },
   '11-2': { title: 'Новейшая история', cover: 'minsk-modern', hero: 'minsk-modern', tone: 'rose', caption: 'Национальная библиотека Беларуси' },

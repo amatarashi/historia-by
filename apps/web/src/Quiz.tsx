@@ -41,9 +41,13 @@ function Results({attempt}:{attempt:Extract<Attempt,{done:true}>}) {
     } catch (error) {if(!(error instanceof DOMException&&error.name==='AbortError'))setNotice('Не удалось поделиться карточкой.');}
   }
   function shareText() {
-    const url='https://t.me/share/url?'+new URLSearchParams({url:location.origin+location.pathname,
+    const url='https://t.me/share/url?'+new URLSearchParams({url:'https://t.me/HistoriaBYBot?startapp',
       text:'historia. · '+attempt.title+' · '+r.correct+' из '+r.total+' ('+r.percent+'%)'});
-    telegram()?.openTelegramLink(url);
+    try {
+      telegram()?.openTelegramLink(url);
+    } catch {
+      setNotice('Не удалось открыть меню отправки. Можно сохранить карточку результата.');
+    }
   }
   return <><a href="#/progress" className="subtle-link"><ArrowLeft size={17}/> Прогресс</a>
     <p className="eyebrow eyebrow-top">{attempt.mode==='practice'?'ТРЕНИРОВКА ЗАВЕРШЕНА':'ТЕСТ ЗАВЕРШЁН'}</p><h1 className="page-title tight">{attempt.title}</h1>
@@ -72,7 +76,15 @@ function QuestionForm({attempt}:{attempt:Extract<Attempt,{done:false}>}) {
   const currentAnswer=q.kind==='multiple'?multiple:q.kind==='match'?pairs:q.kind==='order'?order:single;
   const ready=q.kind==='multiple'?multiple.length>0:q.kind==='match'?Object.values(pairs).filter(Boolean).length===left.length&&new Set(Object.values(pairs)).size===left.length:q.kind==='order'?orderChanged:!!single;
   const submit=useMutation({networkMode:'always',mutationFn:()=>call<Attempt>('confirm',{id,position:q.position,answer:currentAnswer}),
-    onSuccess:next=>{telegram()?.HapticFeedback?.impactOccurred('light');cache.setQueryData(['attempt',id],next);if(next.done)void cache.invalidateQueries({queryKey:['session']});},
+    onSuccess:next=>{
+      cache.setQueryData(['attempt',id],next);
+      if(next.done)void cache.invalidateQueries({queryKey:['session']});
+      try {
+        telegram()?.HapticFeedback?.impactOccurred('light');
+      } catch {
+        // A platform feedback error must not interrupt a saved answer.
+      }
+    },
   });
   const move=(index:number,delta:number)=>{
     const next=[...order];[next[index],next[index+delta]]=[next[index+delta],next[index]];setOrder(next);setOrderChanged(true);

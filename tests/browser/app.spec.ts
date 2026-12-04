@@ -25,6 +25,7 @@ async function telegram(page:Page,user:number,invalid=false){
       isVersionAtLeast(){return true;},isFullscreen:false,
       requestFullscreen(){this.isFullscreen=true;listeners.get('fullscreenChanged')?.();},
       exitFullscreen(){this.isFullscreen=false;listeners.get('fullscreenChanged')?.();},
+      openTelegramLink(url:string){sessionStorage.setItem('test-telegram-link',url);},
       onEvent(name:string,listener:()=>void){listeners.set(name,listener);},
       offEvent(name:string){listeners.delete(name);},
       BackButton:{show(){},hide(){},onClick(){},offClick(){}},HapticFeedback:{impactOccurred(){}}}};
@@ -133,6 +134,34 @@ test('Telegram fullscreen can be entered and exited from the same page',async({p
   await expect(page.getByRole('button',{name:'На весь экран',exact:true})).toBeVisible();
   await expect(page).toHaveURL(/#\/books\/10-1\/10-1-1$/);
 });
+test('the public catalog opens with storage disabled',async({page})=>{
+  await page.route('https://telegram.org/**',route=>route.abort());
+  await page.addInitScript(()=>{
+    Object.defineProperty(window,'localStorage',{get:()=>{throw new DOMException('Denied','SecurityError');}});
+  });
+  await page.goto('/#/books');
+  await expect(page.locator('.book')).toHaveCount(4);
+  await page.getByRole('button',{name:'Переключить тему'}).click();
+  await expect(page.locator('.book')).toHaveCount(4);
+});
+test('a stalled request times out and can be retried',async({page})=>{
+  await telegram(page,505);
+  let stalled=false;
+  await page.route('https://historia.test/api',async route=>{
+    if (!stalled) {
+      stalled=true;
+      return;
+    }
+    await route.fallback();
+  });
+  await page.clock.install();
+  await page.goto('/#/books');
+  await expect.poll(()=>stalled).toBe(true);
+  await page.clock.fastForward(18_100);
+  await expect(page.getByRole('alert')).toContainText('Проверьте соединение');
+  await page.getByRole('button',{name:'Повторить',exact:true}).click();
+  await expect(page.locator('.book')).toHaveCount(4);
+});
 test('numbered tests resume after reload and recover after interrupted submission',async({page})=>{
   await telegram(page,501);
   await page.goto('/#/books/10-1/10-1-1');
@@ -142,6 +171,9 @@ test('numbered tests resume after reload and recover after interrupted submissio
   await expect(second.getByRole('button',{name:'20 вопросов'})).toBeVisible();
   await first.getByRole('button',{name:'10 вопросов'}).click();
   await expect(page.getByText('Вопрос 1 из 10')).toBeVisible();
+  await page.evaluate(()=>{
+    window.Telegram!.WebApp.HapticFeedback!.impactOccurred=()=>{throw new Error('Unsupported feedback');};
+  });
   await shoot(page,'04-quiz');
   await page.getByRole('radio',{name:'Вариант A'}).check();
   failConfirmation=true;
@@ -157,6 +189,9 @@ test('numbered tests resume after reload and recover after interrupted submissio
     await page.getByRole('button',{name:'Подтвердить ответ'}).click();
   }
   await expect(page.getByRole('heading',{name:'10 из 10 верно'})).toBeVisible();
+  await page.getByRole('button',{name:'Поделиться в Telegram'}).click();
+  const shared=await page.evaluate(()=>sessionStorage.getItem('test-telegram-link'));
+  expect(new URL(shared!).searchParams.get('url')).toBe('https://t.me/HistoriaBYBot?startapp');
   await page.locator('.review-list summary').first().click();
   await expect(page.getByText('Верный ответ:',{exact:true}).first()).toBeVisible();
   await shoot(page,'05-results');

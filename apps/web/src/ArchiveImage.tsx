@@ -4,7 +4,7 @@ const assets = import.meta.glob('./assets/archive/*.{avif,webp}', {
   query: '?url&no-inline',
 }) as Record<string, string>;
 
-export type ArchiveFile = 'mir' | 'willendorf' | 'map-1613' | 'station' | 'minsk-modern';
+export type ArchiveFile = 'mir' | 'pripyat' | 'map-1613' | 'station' | 'minsk-modern';
 
 export function ArchiveImage({file, alt = '', priority = false}: {file: ArchiveFile; alt?: string; priority?: boolean}) {
   const panorama = file === 'mir';
@@ -17,7 +17,7 @@ export function ArchiveImage({file, alt = '', priority = false}: {file: ArchiveF
   return <picture className="archive-image" data-art={file}>
     <source type="image/avif" srcSet={srcSet('avif')} sizes={sizes}/>
     <img alt={alt} src={url(widths[0], 'webp')} srcSet={srcSet('webp')} sizes={sizes}
-      width={widths[1]} height={panorama ? 600 : 480}
+      width={widths[1]} height={panorama ? 600 : file === 'pripyat' ? 427 : 480}
       loading={priority ? 'eager' : 'lazy'} fetchPriority={priority ? 'high' : undefined}
       decoding={priority ? 'auto' : 'async'}/>
   </picture>;

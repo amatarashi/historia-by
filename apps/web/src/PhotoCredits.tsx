@@ -1,4 +1,5 @@
 import { ArrowLeft } from 'lucide-react';
+import { ExternalLink } from './ExternalLink';
 
 const commons = 'https://commons.wikimedia.org/wiki/File:';
 const publicDomain = 'https://creativecommons.org/publicdomain/mark/1.0/';
@@ -8,10 +9,8 @@ const photos = [
     author: 'Цифровая иллюстрация, созданная для historia.',
   },
   {
-    title: 'Виллендорфская Венера',
-    author: 'Mike Peel',
-    file: 'At Vienna 2025 369.jpg',
-    license: 'CC BY-SA 4.0', terms: 'https://creativecommons.org/licenses/by-sa/4.0/',
+    title: 'Древняя стоянка на Припяти',
+    author: 'Художественная иллюстрация для Historia BY, вдохновлённая древними стоянками на территории Беларуси.',
   },
   {
     title: 'Карта Великого княжества Литовского, 1613',
@@ -42,8 +41,8 @@ export default function PhotoCredits() {
       {photos.map(photo => <div key={photo.title}>
         <dt>{photo.title}</dt>
         <dd>{photo.author}</dd>
-        {photo.file&&<dd><a href={commons + encodeURIComponent(photo.file.replaceAll(' ', '_'))}>Файл на Wikimedia Commons</a>
-          <a href={photo.terms}>{photo.license}</a></dd>}
+        {photo.file&&photo.terms&&<dd><ExternalLink href={commons + encodeURIComponent(photo.file.replaceAll(' ', '_'))}>Файл на Wikimedia Commons</ExternalLink>
+          <ExternalLink href={photo.terms}>{photo.license}</ExternalLink></dd>}
       </div>)}
     </dl>
   </>;

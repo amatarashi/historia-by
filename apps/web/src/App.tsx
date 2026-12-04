@@ -16,8 +16,22 @@ const ProgressView = lazy(()=>import('./Progress'));
 const PhotoCredits = lazy(()=>import('./PhotoCredits'));
 const nav = [{href:'/',label:'Главная',Icon:Home},{href:'/books',label:'Учебники',Icon:BookOpen},
   {href:'/progress',label:'Прогресс',Icon:ChartNoAxesColumn},{href:'/profile',label:'Профиль',Icon:UserRound}];
-const localTheme = () => (['auto','dark','light'].includes(localStorage.getItem('historia-theme') ?? '') ?
-  localStorage.getItem('historia-theme') : 'auto') as Theme;
+function localTheme(): Theme {
+  try {
+    const theme = localStorage.getItem('historia-theme');
+    if (theme === 'light' || theme === 'dark') return theme;
+  } catch {
+    // Some WebViews restrict persistent storage.
+  }
+  return 'auto';
+}
+function rememberTheme(theme: Theme) {
+  try {
+    localStorage.setItem('historia-theme',theme);
+  } catch {
+    // The theme still works for the open session.
+  }
+}
 const go = (path:string) => { window.location.hash=path; };
 const current = () => window.location.hash.replace(/^#/,'') || '/';
 
@@ -180,11 +194,11 @@ export default function App() {
     document.querySelector('meta[name=theme-color]')?.setAttribute('content',resolvedTheme==='dark'?'#20231d':'#f6f1e7');
   },[resolvedTheme]);
   const serverTheme=session.data?.settings.theme;
-  useEffect(()=>{if(serverTheme){setTheme(serverTheme);localStorage.setItem('historia-theme',serverTheme);}},[serverTheme]);
+  useEffect(()=>{if(serverTheme){setTheme(serverTheme);rememberTheme(serverTheme);}},[serverTheme]);
   useEffect(()=>{
     const back=telegram()?.BackButton;
     if(!back)return;
-    const up=()=>go(route.split('/').slice(0,-1).join('/')||'/');
+    const up=()=>go(route.startsWith('/attempt/')?'/progress':route.split('/').slice(0,-1).join('/')||'/');
     if(route==='/')back.hide();else back.show();
     back.onClick(up);return()=>back.offClick(up);
   },[route,hasLaunch]);
@@ -193,7 +207,7 @@ export default function App() {
   const [,screen,bookId,topicId]=route.split('/');
   const book=catalog.find(b=>b.id===bookId),topic=book?.sections.flatMap(s=>s.paragraphs).find(x=>x.id===topicId);
   const active=session.data;
-  const applyTheme=(value:Theme)=>{setTheme(value);localStorage.setItem('historia-theme',value);};
+  const applyTheme=(value:Theme)=>{setTheme(value);rememberTheme(value);};
   const togglePreview=(value:boolean)=>{setStudentPreview(value);setPreview(value);go('/');};
   const isQuiz=screen==='attempt';
   useLayoutEffect(()=>{window.scrollTo({top:0,behavior:'instant'});},[route]);
