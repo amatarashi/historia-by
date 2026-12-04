@@ -7,9 +7,13 @@ export const books=JSON.parse(await readFile(resolve(root,'packages/shared/catal
 export const pages=Object.fromEntries(books.flatMap(b=>b.sections.flatMap(s=>s.paragraphs.map(p=>[p.id,p]))));
 const summaries={
   '10-1-1':'Эволюция человека, влияние климата, расселение древних людей и первые стоянки на территории Беларуси.',
+  '10-1-2-3':'Развитие орудий и хозяйства, освоение металлов, миграции и изменения первобытного общества.',
   '10-2-20':'Централизация государств, сословное представительство и политическое развитие Европы в Позднем средневековье.',
+  '10-2-21':'Переход к денежному оброку, развитие городского производства и различия в хозяйстве Европы и Востока.',
   '11-1-1':'Модернизация, революции и реформы XIX века, Венская система и перемены в Беларуси.',
+  '11-1-2':'Переход к машинному производству, развитие транспорта и связи, урбанизация и изменения в жизни рабочих.',
   '11-2-27':'Начало войны, антигитлеровская коалиция, события в Западной Беларуси и последствия войны.',
+  '11-2-28-29':'Военные и оккупационные планы нацистской Германии, основные события войны, сопротивление и вклад тыла.',
 };
 const sqlVal=(s)=>"'"+String(s).replaceAll("'","''")+"'";
 const list=values=>values.map(sqlVal).join(',');
@@ -20,7 +24,7 @@ export function catalogSql() {
     for(const [si,section] of book.sections.entries()) {
       commands.push(`insert into historia.textbook_sections values(${list([section.id,book.id,section.number,section.title,si])}) on conflict do nothing;`);
       for(const [pi,p] of section.paragraphs.entries()) {
-        commands.push(`insert into historia.paragraphs(id,section,number,title,first_page,last_page,position,summary) values(${list([p.id,section.id,p.number,p.title,p.firstPage,p.lastPage,pi,summaries[p.id]||''])}) on conflict do nothing;`);
+        commands.push(`insert into historia.paragraphs(id,section,number,title,first_page,last_page,position,summary) values(${list([p.id,section.id,p.number,p.title,p.firstPage,p.lastPage,pi,summaries[p.id]||''])}) on conflict(id) do update set summary=excluded.summary where historia.paragraphs.summary='' and excluded.summary<>'';`);
       }
     }
   }
