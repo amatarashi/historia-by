@@ -146,19 +146,26 @@ test('the public catalog opens with storage disabled',async({page})=>{
 });
 test('a stalled request times out and can be retried',async({page})=>{
   await telegram(page,505);
-  let stalled=false;
-  await page.route('https://historia.test/api',async route=>{
-    if (!stalled) {
-      stalled=true;
-      return;
-    }
-    await route.fallback();
+  await page.addInitScript(()=>{
+    const fetch=window.fetch.bind(window);
+    window.fetch=(input,init)=>{
+      if (input!=='https://historia.test/api' || sessionStorage.getItem('test-release')) return fetch(input,init);
+      sessionStorage.setItem('test-stalled','yes');
+      return new Promise((_,reject)=>{
+        if (init?.signal?.aborted) {
+          reject(init.signal.reason);
+          return;
+        }
+        init?.signal?.addEventListener('abort',()=>reject(init.signal?.reason),{once:true});
+      });
+    };
   });
   await page.clock.install();
   await page.goto('/#/books');
-  await expect.poll(()=>stalled).toBe(true);
-  await page.clock.fastForward(18_100);
+  await page.waitForFunction(()=>sessionStorage.getItem('test-stalled')==='yes');
+  await page.clock.runFor(18_100);
   await expect(page.getByRole('alert')).toContainText('Проверьте соединение');
+  await page.evaluate(()=>sessionStorage.setItem('test-release','yes'));
   await page.getByRole('button',{name:'Повторить',exact:true}).click();
   await expect(page.locator('.book')).toHaveCount(4);
 });
