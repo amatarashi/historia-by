@@ -225,7 +225,12 @@ test('numbered tests resume after reload and recover after interrupted submissio
   await expect(page.getByRole('heading',{name:'10 из 10 верно'})).toBeVisible();
   await page.getByRole('button',{name:'Поделиться в Telegram'}).click();
   const shared=await page.evaluate(()=>sessionStorage.getItem('test-telegram-link'));
-  expect(new URL(shared!).searchParams.get('url')).toBe('https://t.me/HistoriaBYBot?startapp');
+  const title=await page.locator('h1').innerText();
+  const query=new URL(shared!).search.slice(1);
+  // Telegram clients can percent-decode without treating '+' as a space.
+  const params=Object.fromEntries(query.split('&').map(parameter=>parameter.split('=').map(decodeURIComponent)));
+  expect(params.url).toBe('https://t.me/HistoriaBYBot?startapp');
+  expect(params.text).toBe(`Мой результат в Historia BY\n${title}\nВерных ответов: 10 из 10 (100%)`);
   await page.locator('.review-list summary').first().click();
   await expect(page.getByText('Верный ответ:',{exact:true}).first()).toBeVisible();
   await shoot(page,'05-results');

@@ -41,8 +41,10 @@ function Results({attempt}:{attempt:Extract<Attempt,{done:true}>}) {
     } catch (error) {if(!(error instanceof DOMException&&error.name==='AbortError'))setNotice('Не удалось поделиться карточкой.');}
   }
   function shareText() {
-    const url='https://t.me/share/url?'+new URLSearchParams({url:'https://t.me/HistoriaBYBot?startapp',
-      text:'historia. · '+attempt.title+' · '+r.correct+' из '+r.total+' ('+r.percent+'%)'});
+    const appLink='https://t.me/HistoriaBYBot?startapp';
+    const message=`Мой результат в Historia BY\n${attempt.title}\nВерных ответов: ${r.correct} из ${r.total} (${r.percent}%)`;
+    // Telegram clients can preserve '+' literally, so encode spaces as %20.
+    const url=`https://t.me/share/url?url=${encodeURIComponent(appLink)}&text=${encodeURIComponent(message)}`;
     try {
       telegram()?.openTelegramLink(url);
     } catch {
