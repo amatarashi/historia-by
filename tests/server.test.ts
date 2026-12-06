@@ -101,6 +101,22 @@ describe('PostgreSQL: owner, quiz and user data',()=>{
     expect(p).toMatchObject({tests:2,answers:20,accuracy:50,streak:1,mistakes:10});
     expect(p.achievements).toContainEqual(expect.objectContaining({id:'perfect',earned:true}));
   });
+  it('cancels only the caller’s unfinished attempt and leaves completed results intact',async()=>{
+    const user=uid+31;
+    const s=server;
+    const input={mode:'test',size:10,paragraphs:[paragraph],variant:1};
+    const complete=await finish(user,await s.api(user,'start',input));
+    const active=await s.api(user,'start',input);
+    expect(await s.api(user+1,'discard',{id:active.id})).toEqual({ok:true,active:null});
+    expect(await s.api(user,'discard',{id:complete.id})).toEqual({ok:true,active:active.id});
+    expect(await s.api(user,'discard',{id:active.id})).toEqual({ok:true,active:null});
+    expect(await s.api(user,'discard',{id:active.id})).toEqual({ok:true,active:null});
+    expect(await s.api(user,'attempt',{id:active.id})).toEqual({error:'not_found'});
+    expect(await s.api(user,'attempt',{id:complete.id})).toMatchObject({done:true});
+    const next=await s.api(user,'start',{...input,variant:2});
+    expect(next).toMatchObject({done:false,title:expect.stringContaining('Вариант 2')});
+    expect(next.id).not.toBe(active.id);
+  });
   it('supports 20 questions, random option order, practice isolation and cascade deletion',async()=>{
     const s=server;
     const options=new Set<string>();

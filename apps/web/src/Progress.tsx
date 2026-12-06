@@ -91,7 +91,7 @@ export default function ProgressView({progress, session, busy, practice}: {
     {p.history.length>0&&<ResultJournal history={p.history}/>}
     {p.mistakes>0&&<div className="feature journal-practice"><Compass size={22}/><div>
       <strong>Работа над ошибками</strong><p>Заданий для тренировки: {p.mistakes}.</p></div>
-      <button className="btn accent" disabled={busy||!!session?.active} onClick={practice}>Тренироваться</button></div>}
+      <button className="btn accent" disabled={busy||!!(session?.active&&!session.canDiscard)} onClick={practice}>Тренироваться</button></div>}
     {p.topics.length>0&&<section className="journal-block"><h2>Темы для повторения</h2><div className="list">
       {review.slice(0,8).map(topic=><a href={'#/books/'+topic.textbook+'/'+topic.id} key={topic.id}><span>{topic.title}</span><b>{topic.average}%</b></a>)}
       {!review.length&&<p className="notice">Средняя точность по изученным темам — от 80%.</p>}

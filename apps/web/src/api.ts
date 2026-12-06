@@ -18,7 +18,7 @@ export type History = {id:string;title:string;finished_at:string;targets:string[
 export type Progress = {tests:number;answers:number;accuracy:number|null;streak:number;mistakes:number;history:History[];
   topics:{id:string;title:string;textbook:string;attempts:number;best:number;average:number}[];
   achievements:{id:string;title:string;description:string;earned:boolean}[]};
-export type Session = {role:'OWNER'|'STUDENT';settings:Settings;progress:Progress;active:string|null;
+export type Session = {role:'OWNER'|'STUDENT';settings:Settings;progress:Progress;active:string|null;canDiscard?:boolean;
   maintenance:boolean;notifications:{id:number;message:string}[];announcements:{id:number;message:string}[]};
 
 type TelegramWebApp = {
@@ -26,6 +26,8 @@ type TelegramWebApp = {
   openLink?(url:string):void;
   isFullscreen?:boolean; requestFullscreen?():void; exitFullscreen?():void;
   isVersionAtLeast?(version:string):boolean;
+  enableClosingConfirmation?():void; disableClosingConfirmation?():void;
+  close?():void;
   BackButton:{show():void;hide():void;onClick(f:()=>void):void;offClick(f:()=>void):void};
   HapticFeedback?:{impactOccurred(style:'light'):void};
   onEvent(event:string,listener:()=>void):void;offEvent(event:string,listener:()=>void):void;

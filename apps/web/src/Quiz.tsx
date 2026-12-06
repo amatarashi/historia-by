@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQueryClient, type UseQueryResult } from '@tanstack/react-query';
 import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Check, Clock3, Download, Share2, X } from 'lucide-react';
 import { type Answer, type Attempt, type Question, type Review, call, telegram } from './api';
 import { Notice, Loading } from './App';
@@ -68,7 +68,7 @@ function Results({attempt}:{attempt:Extract<Attempt,{done:true}>}) {
   </>;
 }
 
-function QuestionForm({attempt}:{attempt:Extract<Attempt,{done:false}>}) {
+function QuestionForm({attempt,onExit}:{attempt:Extract<Attempt,{done:false}>;onExit:()=>void}) {
   const {question:q,id,size}=attempt, cache=useQueryClient();
   const [single,setSingle]=useState(''),[multiple,setMultiple]=useState<string[]>([]),[order,setOrder]=useState(()=>q.options.map(x=>x.id));
   const [pairs,setPairs]=useState<Record<string,string>>({}), [orderChanged,setOrderChanged]=useState(false);
@@ -89,7 +89,8 @@ function QuestionForm({attempt}:{attempt:Extract<Attempt,{done:false}>}) {
   const move=(index:number,delta:number)=>{
     const next=[...order];[next[index],next[index+delta]]=[next[index+delta],next[index]];setOrder(next);setOrderChanged(true);
   };
-  return <><a className="subtle-link" href="#/"><ArrowLeft size={17}/> На главную</a><p className="eyebrow eyebrow-top">{attempt.title}</p>
+  return <><div className="quiz-exit"><button type="button" className="subtle-link" onClick={onExit}><ArrowLeft size={17}/> Выйти из теста</button>
+    <button type="button" className="circle" aria-label="Закрыть тест" onClick={onExit}><X size={19}/></button></div><p className="eyebrow eyebrow-top">{attempt.title}</p>
     <div className="quiz-progress"><span>Вопрос {q.position} из {size}</span><progress max={size} value={q.position-1}/></div>
     <form onSubmit={e=>{e.preventDefault();if(ready&&!submit.isPending)submit.mutate();}}>
       <fieldset disabled={submit.isPending} className="question"><legend>{q.prompt}</legend>
@@ -122,10 +123,9 @@ function QuestionForm({attempt}:{attempt:Extract<Attempt,{done:false}>}) {
   </>;
 }
 
-export default function Quiz({id}:{id:string}) {
-  const attempt=useQuery({queryKey:['attempt',id],queryFn:({signal})=>call<Attempt>('attempt',{id},signal)});
+export default function Quiz({attempt,onExit}:{attempt:UseQueryResult<Attempt>;onExit:()=>void}) {
   if(attempt.isLoading)return <Loading/>;
   if(!attempt.data)return <><Notice error={attempt.error}/><button className="btn secondary" onClick={()=>void attempt.refetch()}>Повторить</button></>;
   if(attempt.data.done)return <Results attempt={attempt.data}/>;
-  return <QuestionForm key={attempt.data.question.position} attempt={attempt.data}/>;
+  return <QuestionForm key={attempt.data.question.position} attempt={attempt.data} onExit={onExit}/>;
 }

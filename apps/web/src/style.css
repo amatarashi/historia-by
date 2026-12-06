@@ -346,3 +346,10 @@ footer a:hover { color: var(--accent-ink); }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; scroll-behavior: auto !important; }
 }
+
+.quiz-exit{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.exit-confirmation{box-sizing:border-box;width:min(380px,calc(100% - 32px));padding:20px;border:1px solid var(--line);border-radius:16px;background:var(--surface,var(--bg));color:var(--text);box-shadow:0 12px 40px #0005}
+.exit-confirmation::backdrop{background:#0007}
+.exit-confirmation h2{margin-top:0;font-size:1.15rem}
+.exit-confirmation .actions{display:flex;justify-content:flex-end;gap:8px}
+.exit-confirmation .close-app{width:100%;margin-top:8px}

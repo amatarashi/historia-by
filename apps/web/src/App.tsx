@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useLayoutEffect, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient, useMutation } from '@tanstack/react-query';
 import { ArrowDownRight, ArrowLeft, ArrowRight, ArrowUpRight, BookOpen, ChartNoAxesColumn, Expand,
   Flame, Home, Minimize, Moon, Settings2, Shuffle, Sun, Target, UserRound } from 'lucide-react';
@@ -134,7 +134,7 @@ function Lesson({book,topic,session,busy,start}:{book:Book;topic:Paragraph;sessi
   const design=volumeDesign(book);
   const shortVariants=Math.min(6,Math.floor(topic.count/10));
   const longVariants=topic.count>=40?Math.min(6,Math.floor(topic.count/20)):0;
-  const cannotStart=busy||!session||!!session.active;
+  const cannotStart=busy||!session||!!(session.active&&!session.canDiscard);
   return <><a className="subtle-link" href={'#/books/'+book.id}><ArrowLeft size={17}/> {book.grade} класс · Часть {book.part}</a>
     <header className={design ? 'lesson-header illustrated' : 'lesson-header'} data-tone={design?.tone}>
       <div className="lesson-copy">
@@ -155,8 +155,8 @@ function Lesson({book,topic,session,busy,start}:{book:Book;topic:Paragraph;sessi
               {n<=longVariants&&<button className="btn secondary" disabled={cannotStart} onClick={()=>start(20,n)}>20 вопросов</button>}</div>
           </article>)}</div><p className="hint">Варианты одной длины содержат разные вопросы.</p></section>}
         <section className="section"><div className="section-head"><h2>Случайная подборка</h2></div>
-          <div className="actions"><button className="btn secondary" disabled={busy||!session||!!session.active} onClick={()=>start(10)}><Shuffle size={17}/>10 вопросов</button>
-            <button className="btn secondary" disabled={busy||!session||!!session.active||topic.count<20} onClick={()=>start(20)}>20 вопросов</button></div>
+          <div className="actions"><button className="btn secondary" disabled={cannotStart} onClick={()=>start(10)}><Shuffle size={17}/>10 вопросов</button>
+            <button className="btn secondary" disabled={cannotStart||topic.count<20} onClick={()=>start(20)}>20 вопросов</button></div>
           {topic.count<20&&<p className="hint">Полный тест станет доступен, когда в банке будет 20 вопросов.</p>}</section>
       </>}
       {history.length>0&&<section className="section"><h2>Предыдущие результаты</h2><div className="list">
@@ -165,23 +165,107 @@ function Lesson({book,topic,session,busy,start}:{book:Book;topic:Paragraph;sessi
   </>;
 }
 
+type ExitRequest = { id: string; discard: boolean; replacement?: boolean; proceed: () => void };
+function ExitConfirmation({request,busy,error,onYes,onNo,onCloseApp}:{
+  request:ExitRequest;busy:boolean;error:unknown;onYes:()=>void;onNo:()=>void;onCloseApp?:()=>void;
+}) {
+  const panel=useRef<HTMLDialogElement>(null);
+  useEffect(()=>{panel.current?.showModal();},[]);
+  return <dialog ref={panel} className="exit-confirmation" aria-labelledby="exit-title"
+    onCancel={e=>{e.preventDefault();if(!busy)onNo();}}>
+    <h2 id="exit-title">{request.replacement?'Начать другой тест?':'Вы точно хотите выйти из теста?'}</h2>
+    <p>{request.discard ? 'Текущая попытка будет отменена, а ответы в ней сбросятся.'
+      : 'Ваши ответы сохранятся, и вы сможете вернуться к тесту.'}</p>
+    {error!=null&&<Notice error={error}/>}
+    <div className="actions">
+      <button type="button" className="btn secondary" autoFocus disabled={busy} onClick={onNo}>Нет</button>
+      <button type="button" className="btn accent" disabled={busy} onClick={onYes}>{busy?'Выходим…':'Да'}</button>
+    </div>
+    {onCloseApp&&<button type="button" className="btn secondary close-app" disabled={busy} onClick={onCloseApp}>Отменить тест и закрыть приложение</button>}
+  </dialog>;
+}
+
 export default function App() {
   const [route,setRoute]=useState(current),[theme,setTheme]=useState(localTheme),[light,setLight]=useState(()=>window.matchMedia('(prefers-color-scheme: light)').matches);
   const [preview,setPreview]=useState(false),[deleted,setDeleted]=useState(false);
   const [hasLaunch,setHasLaunch]=useState(()=>Boolean(launchData()));
+  const [exit,setExit]=useState<ExitRequest|null>(null);
+  const approvedPath=useRef<string|null>(null);
+  const navigate=useCallback((path:string)=>{
+    approvedPath.current=path;
+    setRoute(path);
+    go(path);
+  },[]);
   const cache=useQueryClient();
   const enabled=apiAvailable&&hasLaunch&&!deleted;
   const session=useQuery({queryKey:['session',preview],queryFn:({signal})=>call<Session>('bootstrap',{},signal),enabled});
   const books=useQuery({queryKey:['catalog',preview],queryFn:({signal})=>call<Book[]>('catalog',{},signal),
     enabled:enabled&&!!session.data&&!session.data.maintenance,staleTime:3*60_000});
-  const start=useMutation({mutationFn:(input:Record<string,unknown>)=> call<Attempt>('start',{mode:'test',size:10,...input}),
-    onSuccess:a=>{cache.setQueryData(['attempt',a.id],a);void cache.invalidateQueries({queryKey:['session']});go('/attempt/'+a.id);}});
+  const [,screen,bookId,topicId]=route.split('/');
+  const isQuiz=screen==='attempt';
+  const active=session.data;
+  const attempt=useQuery({queryKey:['attempt',bookId],queryFn:({signal})=>call<Attempt>('attempt',{id:bookId},signal),
+    enabled:isQuiz&&!!bookId&&!!active&&!active.maintenance});
+  const runningId=isQuiz&&bookId&&(attempt.data ? !attempt.data.done : active?.active===bookId) ? bookId : null;
+  const start=useMutation({mutationFn:(input:Record<string,unknown>)=>call<Attempt>('start',{mode:'test',size:10,...input}),
+    onSuccess:a=>{
+      cache.setQueryData(['attempt',a.id],a);
+      cache.setQueryData<Session>(['session',preview],old=>old&&({...old,active:a.done?null:a.id}));
+      void cache.invalidateQueries({queryKey:['session']});
+      navigate('/attempt/'+a.id);
+    }});
+  const discard=useMutation({
+    mutationFn:({id}:ExitRequest)=>call<{ok:true;active:string|null}>('discard',{id}),
+    onSuccess:({active:id},request)=>{
+      cache.setQueryData<Session>(['session',preview],old=>old&&({...old,active:id}));
+      cache.removeQueries({queryKey:['attempt',request.id],exact:true});
+      setExit(null);
+      void cache.invalidateQueries({queryKey:['session']});
+      if(request.replacement&&id) navigate('/attempt/'+id);
+      else request.proceed();
+    },
+  });
+  const ask=useCallback((request:ExitRequest)=>setExit(old=>old??request),[]);
+  function requestStart(input:Record<string,unknown>) {
+    if(!active?.active){start.mutate(input);return;}
+    if(active.canDiscard) ask({id:active.active,discard:true,replacement:true,proceed:()=>start.mutate(input)});
+    else navigate('/attempt/'+active.active);
+  }
+  const exitTarget=useRef('/books');
+  useEffect(()=>{if(!isQuiz)exitTarget.current=route;},[isQuiz,route]);
+  const requestRoute=useCallback((path:string)=>{
+    if(runningId) ask({id:runningId,discard:!!active?.canDiscard,proceed:()=>navigate(path)});
+    else navigate(path);
+  },[runningId,active?.canDiscard,ask,navigate]);
   useEffect(()=>{
-    const sync=()=>setRoute(current());
+    const sync=()=>{
+      const next=current();
+      if(approvedPath.current===next){approvedPath.current=null;return;}
+      if(next===route)return;
+      if(runningId){
+        window.history.replaceState(window.history.state,'','#'+route);
+        requestRoute(next);
+      }else setRoute(next);
+    };
+    window.addEventListener('hashchange',sync);
+    return ()=>window.removeEventListener('hashchange',sync);
+  },[route,runningId,requestRoute]);
+  useEffect(()=>{
     const init=()=>{const t=telegram();t?.ready();t?.expand();setHasLaunch(Boolean(launchData()));};
-    init();window.addEventListener('load',init);window.addEventListener('hashchange',sync);
-    return ()=>{window.removeEventListener('hashchange',sync);window.removeEventListener('load',init);};
+    init();window.addEventListener('load',init);
+    return ()=>window.removeEventListener('load',init);
   },[]);
+  useEffect(()=>{
+    if(!runningId)return;
+    const app=hasLaunch?telegram():undefined;
+    if(app?.enableClosingConfirmation&&app.disableClosingConfirmation&&app.isVersionAtLeast?.('6.2')){
+      app.enableClosingConfirmation();
+      return ()=>app.disableClosingConfirmation?.();
+    }
+    const beforeUnload=(event:BeforeUnloadEvent)=>{event.preventDefault();event.returnValue=true;};
+    window.addEventListener('beforeunload',beforeUnload);
+    return ()=>window.removeEventListener('beforeunload',beforeUnload);
+  },[runningId,hasLaunch]);
   useEffect(()=>{
     const media=window.matchMedia('(prefers-color-scheme: light)');
     const sync=()=>setLight((hasLaunch?telegram()?.colorScheme==='light':media.matches));
@@ -198,18 +282,16 @@ export default function App() {
   useEffect(()=>{
     const back=telegram()?.BackButton;
     if(!back)return;
-    const up=()=>go(route.startsWith('/attempt/')?'/progress':route.split('/').slice(0,-1).join('/')||'/');
+    const up=()=>requestRoute(isQuiz ? exitTarget.current : route.split('/').slice(0,-1).join('/')||'/');
     if(route==='/')back.hide();else back.show();
     back.onClick(up);return()=>back.offClick(up);
-  },[route,hasLaunch]);
+  },[route,hasLaunch,isQuiz,requestRoute]);
   const p=session.data?.progress ?? emptyProgress;
   const catalog=books.data ?? (enabled ? [] : publicCatalog);
-  const [,screen,bookId,topicId]=route.split('/');
   const book=catalog.find(b=>b.id===bookId),topic=book?.sections.flatMap(s=>s.paragraphs).find(x=>x.id===topicId);
-  const active=session.data;
   const applyTheme=(value:Theme)=>{setTheme(value);rememberTheme(value);};
   const togglePreview=(value:boolean)=>{setStudentPreview(value);setPreview(value);go('/');};
-  const isQuiz=screen==='attempt';
+  const app=hasLaunch?telegram():undefined;
   useLayoutEffect(()=>{window.scrollTo({top:0,behavior:'instant'});},[route]);
   return <><a className="skip" href="#main" onClick={e=>{e.preventDefault();const main=document.getElementById('main');main?.focus({preventScroll:true});main?.scrollIntoView();}}>К содержанию</a>
     <header className="top"><div className="top-inner"><a className="brand" href="#/" aria-label="historia., главная"><img src={icon} width="33" height="33" alt=""/><b>historia<span>.</span></b></a>
@@ -233,18 +315,26 @@ export default function App() {
           <Suspense key={route} fallback={<Loading/>}>
             <div className="page-enter">
             {screen==='books'?(topic&&book?<Lesson book={book} topic={topic} session={active} busy={start.isPending}
-              start={(size,variant)=>start.mutate({paragraphs:[topic.id],size,variant})}/>:books.isLoading?<Loading/>:
-              <Library books={catalog} book={book} progress={p} online={!!active} busy={start.isPending} start={input=>start.mutate(input)}/>)
-            :isQuiz?(active&&bookId?<Quiz id={bookId}/>:<p className="notice">Откройте тест через Telegram.</p>)
-            :screen==='progress'?<ProgressView progress={p} session={active} busy={start.isPending} practice={()=>start.mutate({mode:'practice'})}/>
+              start={(size,variant)=>requestStart({paragraphs:[topic.id],size,variant})}/>:books.isLoading?<Loading/>:
+              <Library books={catalog} book={book} progress={p} online={!!active} busy={start.isPending} start={requestStart}/>)
+            :isQuiz?(active&&bookId?<Quiz attempt={attempt} onExit={()=>requestRoute(exitTarget.current)}/>:<p className="notice">Откройте тест через Telegram.</p>)
+            :screen==='progress'?<ProgressView progress={p} session={active} busy={start.isPending} practice={()=>requestStart({mode:'practice'})}/>
             :screen==='profile'?<Profile session={active} theme={theme} applyTheme={applyTheme} deleted={()=>{cache.clear();setDeleted(true);}}/>
             :screen==='sources'?<PhotoCredits/>
             :screen==='admin'?(active?.role==='OWNER'?<Admin preview={()=>togglePreview(true)}/>:<p className="notice">Панель доступна владельцу.</p>)
-            :<Dashboard books={catalog} session={active} busy={start.isPending} start={()=>start.mutate({})}/>}
+            :<Dashboard books={catalog} session={active} busy={start.isPending} start={()=>requestStart({})}/>}
             </div>
           </Suspense>
         </>}
     </main>
+    {exit&&<ExitConfirmation request={exit} busy={discard.isPending} error={discard.error}
+      onYes={()=>{if(exit.discard)discard.mutate(exit);else{setExit(null);exit.proceed();}}}
+      onNo={()=>{discard.reset();setExit(null);}}
+      onCloseApp={exit.discard&&runningId&&app?.close?()=>discard.mutate({...exit,proceed:()=>{
+        navigate(exitTarget.current);
+        app.disableClosingConfirmation?.();
+        app.close?.();
+      }}):undefined}/>}
     <footer><span>historia.</span><a href="#/sources">Источники изображений</a><a href="#/profile">Конфиденциальность <ArrowDownRight size={13}/></a></footer>
     {!isQuiz&&<nav className="mobile-nav" aria-label="Основная навигация">{nav.map(({href,label,Icon})=><a key={href} href={'#'+href}
       aria-current={(href==='/'?route==='/':route.startsWith(href))?'page':undefined}><Icon size={21}/>{label}</a>)}</nav>}

@@ -28,6 +28,7 @@ export const question = z.object({
 const schemas = {
   bootstrap: z.object(base), catalog: z.object(base), delete: z.object(base),
   attempt: z.object({ ...base,...attempt }),
+  discard: z.object({ ...base,...attempt }),
   confirm: z.object({ ...base,...attempt,position: z.number().int().min(1).max(20), answer }),
   start: z.object({ ...base, mode: z.enum(['test','practice']), size: z.union([z.literal(10),z.literal(20)]),
     paragraphs: z.array(slug).max(100).optional(), book: slug.optional(), variant: z.number().int().min(1).max(6).optional() }),

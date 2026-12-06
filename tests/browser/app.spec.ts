@@ -14,7 +14,7 @@ test.beforeAll(async()=>{
 });
 test.afterAll(async()=>{await server.db.close();});
 
-async function telegram(page:Page,user:number,invalid=false){
+async function telegram(page:Page,user:number,invalid=false,legacy=false){
   const init=new URLSearchParams({auth_date:String(Math.floor(Date.now()/1000)),user:JSON.stringify({id:user})});
   const secret=createHmac('sha256','WebAppData').update(token).digest();
   init.set('hash',invalid?'0'.repeat(64):createHmac('sha256',secret).update([...init].map(([k,v])=>k+'='+v).join('\n')).digest('hex'));
@@ -26,9 +26,13 @@ async function telegram(page:Page,user:number,invalid=false){
       requestFullscreen(){this.isFullscreen=true;listeners.get('fullscreenChanged')?.();},
       exitFullscreen(){this.isFullscreen=false;listeners.get('fullscreenChanged')?.();},
       openTelegramLink(url:string){sessionStorage.setItem('test-telegram-link',url);},
+      enableClosingConfirmation(){document.documentElement.dataset.closeConfirmation='true';},
+      disableClosingConfirmation(){delete document.documentElement.dataset.closeConfirmation;},
+      close(){document.documentElement.dataset.appClosed='true';},
       onEvent(name:string,listener:()=>void){listeners.set(name,listener);},
       offEvent(name:string){listeners.delete(name);},
-      BackButton:{show(){},hide(){},onClick(){},offClick(){}},HapticFeedback:{impactOccurred(){}}}};
+      BackButton:{show(){},hide(){},onClick(listener:()=>void){listeners.set('backButtonClicked',listener);},
+        offClick(){listeners.delete('backButtonClicked');},click(){listeners.get('backButtonClicked')?.();}},HapticFeedback:{impactOccurred(){}}}};
   },init.toString());
   await page.route('https://historia.test/api',async route=>{
     const request=route.request();
@@ -37,6 +41,7 @@ async function telegram(page:Page,user:number,invalid=false){
     const {action,input}=request.postDataJSON();
     if(action==='confirm'&&failConfirmation){failConfirmation=false;await route.abort('internetdisconnected');return;}
     const payload=await server.api(uid,action,input,uid===500);
+    if(legacy&&action==='bootstrap')delete payload.canDiscard;
     await route.fulfill({status:payload.error?409:200,json:payload});
   });
 }
@@ -296,4 +301,58 @@ test('owner can use the dashboard and preview student view',async({page})=>{
   await expect(page.getByRole('link',{name:'Панель владельца'})).toHaveCount(0);
   await page.getByRole('button',{name:'Выйти из просмотра'}).click();
   await expect(page.getByRole('link',{name:'Панель владельца'})).toBeVisible();
+});
+
+test('unfinished tests require confirmation and can be cancelled or replaced',async({page})=>{
+  const uid=556;
+  await telegram(page,uid);
+  await page.goto('/#/books/10-1/10-1-1');
+  const variant=(number:number)=>page.locator('.variant').filter({has:page.getByRole('heading',{name:'Вариант '+number,exact:true})})
+    .getByRole('button',{name:/Начать|10 вопросов/});
+  await variant(1).click();
+  await expect(page.getByText('Вопрос 1 из 10')).toBeVisible();
+  await expect(page.locator('html')).toHaveAttribute('data-close-confirmation','true');
+  const first=(await server.api(uid,'bootstrap')).active;
+  await page.getByRole('button',{name:'Закрыть тест'}).click();
+  const exit=page.getByRole('dialog',{name:'Вы точно хотите выйти из теста?'});
+  await expect(exit).toBeVisible();
+  await exit.getByRole('button',{name:'Нет'}).click();
+  await expect(exit).toBeHidden();
+  await expect(page.getByText('Вопрос 1 из 10')).toBeVisible();
+  expect((await server.api(uid,'bootstrap')).active).toBe(first);
+  await page.evaluate(()=>((window as any).Telegram.WebApp.BackButton.click()));
+  await exit.getByRole('button',{name:'Да'}).click();
+  await expect(page).toHaveURL(/#\/books\/10-1\/10-1-1$/);
+  await expect(page.locator('html')).not.toHaveAttribute('data-close-confirmation','true');
+  expect((await server.api(uid,'bootstrap')).active).toBe(null);
+
+  const abandoned=await server.api(uid,'start',{paragraphs:['10-1-1'],size:10,mode:'test',variant:1});
+  await page.reload();
+  await expect(page.getByText('У вас есть незавершённый тест.')).toBeVisible();
+  await variant(2).click();
+  const replacement=page.getByRole('dialog',{name:'Начать другой тест?'});
+  await replacement.getByRole('button',{name:'Да'}).click();
+  await expect(page.getByText('Вопрос 1 из 10')).toBeVisible();
+  expect((await server.api(uid,'bootstrap')).active).not.toBe(abandoned.id);
+  expect((await server.api(uid,'attempt',{id:abandoned.id})).error).toBe('not_found');
+  await page.getByRole('button',{name:'Выйти из теста'}).click();
+  await exit.getByRole('button',{name:'Отменить тест и закрыть приложение'}).click();
+  await expect(page.locator('html')).toHaveAttribute('data-app-closed','true');
+  await expect(page.locator('html')).not.toHaveAttribute('data-close-confirmation','true');
+  expect((await server.api(uid,'bootstrap')).active).toBe(null);
+});
+
+test('the previous server can leave a test safely while keeping its answers',async({page})=>{
+  const uid=557;
+  await telegram(page,uid,false,true);
+  await page.goto('/#/books/10-1/10-1-1');
+  await page.locator('.variant').first().getByRole('button',{name:'10 вопросов'}).click();
+  await expect(page.getByText('Вопрос 1 из 10')).toBeVisible();
+  const id=(await server.api(uid,'bootstrap')).active;
+  await page.getByRole('button',{name:'Выйти из теста'}).click();
+  const exit=page.getByRole('dialog',{name:'Вы точно хотите выйти из теста?'});
+  await expect(exit.getByText(/Ваши ответы сохранятся/)).toBeVisible();
+  await exit.getByRole('button',{name:'Да'}).click();
+  await expect(page).toHaveURL(/#\/books\/10-1\/10-1-1$/);
+  expect((await server.api(uid,'bootstrap')).active).toBe(id);
 });
