@@ -134,6 +134,28 @@ test('Telegram fullscreen can be entered and exited from the same page',async({p
   await expect(page.getByRole('button',{name:'На весь экран',exact:true})).toBeVisible();
   await expect(page).toHaveURL(/#\/books\/10-1\/10-1-1$/);
 });
+test('Telegram fullscreen clears the status bar and controls on mobile in both themes',async({page})=>{
+  await telegram(page,504);
+  await page.goto('/#/books');
+  const header=page.locator('.top');
+  const setInsets=(screen:number,controls:number)=>page.evaluate(([screen,controls])=>{
+    const root=document.documentElement.style;
+    root.setProperty('--tg-safe-area-inset-top',`${screen}px`);
+    root.setProperty('--tg-content-safe-area-inset-top',`${controls}px`);
+  },[screen,controls]);
+
+  await expect(header).toHaveCSS('padding-top','0px');
+  await page.getByRole('button',{name:'На весь экран',exact:true}).click();
+  await setInsets(54,48);
+  await expect(page.locator('html')).toHaveAttribute('data-theme','dark');
+  await expect(header).toHaveCSS('padding-top','102px');
+  await page.getByRole('button',{name:'Переключить тему'}).click();
+  await expect(page.locator('html')).toHaveAttribute('data-theme','light');
+  await expect(header).toHaveCSS('padding-top','102px');
+  await page.getByRole('button',{name:'Выйти из полноэкранного режима'}).click();
+  await setInsets(0,0);
+  await expect(header).toHaveCSS('padding-top','0px');
+});
 test('the public catalog opens with storage disabled',async({page})=>{
   await page.route('https://telegram.org/**',route=>route.abort());
   await page.addInitScript(()=>{

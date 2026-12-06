@@ -54,7 +54,12 @@ h2 { font-size: clamp(1.35rem, 3.3vw, 2.45rem); }
 h3 { font-size: clamp(1.15rem, 2.5vw, 1.6rem); }
 small { display: block; color: var(--muted); font-size: .79rem; }
 
-.top { border-bottom: 1px solid var(--line); background: var(--bg); padding-top: max(env(safe-area-inset-top, 0px), var(--tg-content-safe-area-inset-top, 0px)); }
+.top {
+  border-bottom: 1px solid var(--line);
+  background: var(--bg);
+  /* Telegram's fullscreen controls sit below the system status bar. */
+  padding-top: calc(max(env(safe-area-inset-top, 0px), var(--tg-safe-area-inset-top, 0px)) + var(--tg-content-safe-area-inset-top, 0px));
+}
 .top-inner, .content, footer { max-width: 1440px; margin-inline: auto; padding-inline: var(--gutter); }
 .top-inner { min-height: 72px; display: flex; justify-content: space-between; align-items: center; gap: 12px; }
 .brand { display: inline-flex; gap: 9px; align-items: center; white-space: nowrap; font-size: 1.6rem; font-weight: 800; letter-spacing: -.075em; line-height: 1; }
