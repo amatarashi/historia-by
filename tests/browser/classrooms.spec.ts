@@ -18,7 +18,7 @@ test('developer grants the teacher role and the teacher receives an invited lear
     await tab.route('https://telegram.org/**',route=>route.abort());
     await tab.addInitScript(raw=>{
       window.Telegram={WebApp:{
-        initData:raw,colorScheme:'dark',ready(){},expand(){},openTelegramLink(){},
+        initData:raw,colorScheme:'dark',ready(){},expand(){},openTelegramLink(url){sessionStorage.setItem('classroom-share',url);},
         BackButton:{show(){},hide(){},onClick(){},offClick(){}},onEvent(){},offEvent(){},
       }};
     },data.toString());
@@ -47,6 +47,12 @@ test('developer grants the teacher role and the teacher receives an invited lear
     await expect(page.getByText('Марина Сергеевна · Учитель',{exact:true})).toBeVisible();
     await page.getByRole('button',{name:'Вид учителя'}).click();
     await expect(page.getByRole('heading',{name:'Кабинет учителя'})).toBeVisible();
+    await page.getByRole('button',{name:'Создать группу «10 класс»'}).click();
+    const developerLink=page.getByRole('textbox',{name:'Ссылка для учеников'});
+    await expect(developerLink).toBeVisible();
+    await page.getByRole('link',{name:'Поделиться в Telegram'}).click();
+    const shareUrl=await page.evaluate(()=>sessionStorage.getItem('classroom-share'));
+    expect(new URL(shareUrl!).searchParams.get('url')).toBe(await developerLink.inputValue());
     await page.getByRole('button',{name:'Выйти из просмотра'}).click();
     await page.getByRole('button',{name:'Вид ученика'}).click();
     await expect(page.getByRole('link',{name:'Панель владельца'})).toHaveCount(0);
@@ -56,7 +62,11 @@ test('developer grants the teacher role and the teacher receives an invited lear
     await teacherPage.getByRole('button',{name:'Создать группу «11 класс»'}).click();
     const link=teacherPage.getByRole('textbox',{name:'Ссылка для учеников'});
     await expect(link).toBeVisible();
-    const invite=new URL(await link.inputValue()).searchParams.get('startapp')!;
+    await teacherPage.getByRole('link',{name:'Поделиться в Telegram'}).click();
+    const teacherShare=await teacherPage.evaluate(()=>sessionStorage.getItem('classroom-share'));
+    const sharedLink=new URL(teacherShare!).searchParams.get('url')!;
+    expect(sharedLink).toBe(await link.inputValue());
+    const invite=new URL(sharedLink).searchParams.get('startapp')!;
     await launch(studentPage,student,invite);
     await studentPage.goto('/');
     await studentPage.getByRole('textbox',{name:'Имя и фамилия'}).fill('Анна Ученица');

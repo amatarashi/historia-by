@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Copy, GraduationCap, Plus } from 'lucide-react';
-import { call, type Attempt, type History } from './api';
+import { Copy, GraduationCap, Plus, Send } from 'lucide-react';
+import { call, telegram, type Attempt, type History } from './api';
 import { Loading, Notice } from './App';
 
 type Group={id:string;grade:10|11;invite:string};
@@ -44,7 +44,7 @@ function StudentResults({group,student}:{group:string;student:string}){
   </>;
 }
 
-function Roster({group,preview}:{group:Group;preview:boolean}){
+function Roster({group}:{group:Group}){
   const [selected,setSelected]=useState<Student|null>(null),[feedback,setFeedback]=useState('');
   const cache=useQueryClient();
   const roster=useQuery({queryKey:['classroom','roster',group.id],
@@ -57,28 +57,35 @@ function Roster({group,preview}:{group:Group;preview:boolean}){
       await cache.invalidateQueries({queryKey:['classroom']});
     }});
   const link='https://t.me/HistoriaBYBot?startapp=class_'+group.invite;
+  const share=new URL('https://t.me/share/url');
+  share.searchParams.set('url',link);
+  share.searchParams.set('text',`Приглашение в группу «${group.grade} класс» для подготовки по истории в Historia BY.`);
   return <section className="section classroom">
     <h2>{group.grade} класс</h2>
-    {!preview&&<div className="editor">
+    <div className="editor">
       <label>Ссылка для учеников<input value={link} readOnly onFocus={event=>event.target.select()}/></label>
       <div className="actions">
-        <button className="btn accent" onClick={async()=>{
+        <a className="btn accent" href={share.href} target="_blank" rel="noopener noreferrer" onClick={event=>{
+          const app=telegram();
+          if(app?.initData&&app.openTelegramLink){app.openTelegramLink(share.href);event.preventDefault();}
+        }}><Send size={17}/> Поделиться в Telegram</a>
+        <button className="btn secondary" onClick={async()=>{
           try{await navigator.clipboard.writeText(link);setFeedback('Ссылка скопирована.');}
           catch{setFeedback('Выделите ссылку и скопируйте её вручную.');}
-        }}><Copy size={17}/> Скопировать</button>
+        }}><Copy size={17}/> Скопировать ссылку</button>
         <button className="btn secondary" disabled={update.isPending} onClick={()=>{
           setFeedback('');update.mutate({action:'teacher.rotate'});
         }}>Заменить ссылку</button>
       </div>
       {feedback&&<p role="status">{feedback}</p>}
-    </div>}
+    </div>
     <div className="section-head"><h2>Ученики</h2><button className="btn secondary small" onClick={()=>{
       void cache.invalidateQueries({queryKey:['classroom']});
     }}>Обновить результаты</button></div>
     {roster.isLoading&&<Loading/>}
     {roster.error&&<Notice error={roster.error}/>}
     {update.error&&<Notice error={update.error}/>}
-    {roster.data?.length===0&&<p className="notice">{preview?'В группе пока никого нет.':'В группе пока никого нет. Поделитесь ссылкой с учениками.'}</p>}
+    {roster.data?.length===0&&<p className="notice">В группе пока никого нет. Поделитесь ссылкой с учениками.</p>}
     <div className="list">{roster.data?.map(student=><button key={student.id} type="button"
       aria-pressed={selected?.id===student.id} onClick={()=>setSelected(student)}>
       {student.name} · Пройдено тестов: {student.tests}
@@ -103,7 +110,7 @@ export default function Teacher({preview}:{preview:boolean}){
   return <>
     <h1 className="page-title">Кабинет учителя</h1>
     <p className="intro">Пригласите учеников в группу и смотрите результаты их подготовки.</p>
-    {preview&&<p className="notice">Режим просмотра. Здесь можно создать пробные группы.</p>}
+    {preview&&<p className="notice">Режим учителя. Здесь отображаются группы, созданные с вашего аккаунта.</p>}
     {groups.isLoading&&<Loading/>}
     {groups.error&&<Notice error={groups.error}/>}
     {create.error&&<Notice error={create.error}/>}
@@ -113,6 +120,6 @@ export default function Teacher({preview}:{preview:boolean}){
       {availableGrades.map(grade=><button key={grade}
         className="btn secondary" disabled={create.isPending} onClick={()=>create.mutate(grade)}><Plus size={16}/> Создать группу «{grade} класс»</button>)}
     </div>}
-    {group&&<Roster key={group.id} group={group} preview={preview}/>}
+    {group&&<Roster key={group.id} group={group}/>}
   </>;
 }

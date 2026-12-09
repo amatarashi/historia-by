@@ -5,6 +5,7 @@ const env = (key: string) => Deno.env.get(key) ?? '';
 const backend = env('SUPABASE_URL');
 const key = env('SUPABASE_SERVICE_ROLE_KEY');
 const app = env('WEB_APP_URL');
+const developerId = env('OWNER_TELEGRAM_ID');
 const origins = new Set([app ? new URL(app).origin : '',env('DEV_ORIGIN')].filter(Boolean));
 const statusCodes: Record<string,number> = { forbidden:403, not_found:404, maintenance:503, rate_limited:429,
   insufficient:409, already_confirmed:409, out_of_order:409, invalid_answer:400, invalid:400 };
@@ -48,10 +49,12 @@ Deno.serve(async (request) => {
     name = body.action;
     const parsed = parseAction(body.action,body.input ?? {});
     if (!parsed?.success) return send({error:'invalid',issues:parsed?.error.issues.map(x=>x.path.join('.'))},400);
+    const usesClassInvite=body.action==='bootstrap'||body.action==='student.invite'||body.action==='student.join';
     const result = await fetch(backend+'/rest/v1/rpc/historia_api',{
       method:'POST',headers:{apikey:key,Authorization:'Bearer '+key,'Content-Type':'application/json'},
-      body:JSON.stringify({uid:user.id,owner_access:String(user.id)===env('OWNER_TELEGRAM_ID'),action:body.action,
-        input:{...parsed.data,...(body.action==='bootstrap'?{_telegramProfile:user}:{})}}),
+      body:JSON.stringify({uid:user.id,owner_access:String(user.id)===developerId,action:body.action,
+        input:{...parsed.data,...(usesClassInvite?{_developerId:developerId}:{}),
+          ...(body.action==='bootstrap'?{_telegramProfile:user}:{})}}),
     });
     if (!result.ok) {
       const failure = await result.json().catch(() => ({}));

@@ -20,6 +20,17 @@ it('shares completed tests only with the group teacher and enforces the develope
     expect(await api(developer,'bootstrap',{rolePreview:'student'},true)).toMatchObject({role:'STUDENT',developer:true});
     expect(await api(developer,'admin.overview',{rolePreview:'student'},true)).toEqual({error:'forbidden'});
     expect(await api(developer,'teacher.groups',{rolePreview:'student'},true)).toEqual({error:'forbidden'});
+    await api(developer,'teacher.create',{grade:10,rolePreview:'teacher'},true);
+    const [developerGroup]=await api(developer,'teacher.groups',{rolePreview:'teacher'},true);
+    const developerInvite={invite:developerGroup.invite,_developerId:String(developer)};
+    expect(await api(student,'student.invite',{invite:developerGroup.invite})).toEqual({error:'not_found'});
+    expect(await api(student,'student.invite',developerInvite)).toMatchObject({grade:10});
+    expect(await api(student,'student.join',{...developerInvite,name:'Анна'})).toMatchObject({grade:10});
+    expect(await api(student,'bootstrap',{_developerId:String(developer)})).toMatchObject({
+      groups:[{id:developerGroup.id,grade:10,name:'Анна'}],
+    });
+    expect(await api(developer,'teacher.roster',{group:developerGroup.id,rolePreview:'teacher'},true)).toMatchObject([{name:'Анна'}]);
+    await api(student,'student.leave',{group:developerGroup.id});
     await api(otherTeacher,'bootstrap');
     await api(developer,'admin.teacher',{id:String(otherTeacher),enabled:true},true);
     await api(developer,'admin.import',{questions:fixture()},true);
