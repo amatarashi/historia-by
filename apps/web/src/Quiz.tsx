@@ -3,6 +3,7 @@ import { useMutation, useQueryClient, type UseQueryResult } from '@tanstack/reac
 import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Check, Clock3, Download, Share2, X } from 'lucide-react';
 import { type Answer, type Attempt, type Question, type Review, call, telegram } from './api';
 import { Notice, Loading } from './App';
+import { ExternalLink, telegramShareHref } from './ExternalLink';
 
 function answerLabel(q:Review,value:Answer) {
   const label=(id:string)=>q.options.find(o=>o.id===id)?.label ?? id;
@@ -40,17 +41,8 @@ function Results({attempt}:{attempt:Extract<Attempt,{done:true}>}) {
       setNotice('Карточку можно отправить в Telegram как изображение.');
     } catch (error) {if(!(error instanceof DOMException&&error.name==='AbortError'))setNotice('Не удалось поделиться карточкой.');}
   }
-  function shareText() {
-    const appLink='https://t.me/HistoriaBYBot?startapp';
-    const message=`Мой результат в Historia BY\n${attempt.title}\nВерных ответов: ${r.correct} из ${r.total} (${r.percent}%)`;
-    // Telegram clients can preserve '+' literally, so encode spaces as %20.
-    const url=`https://t.me/share/url?url=${encodeURIComponent(appLink)}&text=${encodeURIComponent(message)}`;
-    try {
-      telegram()?.openTelegramLink(url);
-    } catch {
-      setNotice('Не удалось открыть меню отправки. Можно сохранить карточку результата.');
-    }
-  }
+  const shareText=telegramShareHref('https://t.me/HistoriaBYBot?startapp',
+    `Мой результат в Historia BY\n${attempt.title}\nВерных ответов: ${r.correct} из ${r.total} (${r.percent}%)`);
   return <><a href="#/progress" className="subtle-link"><ArrowLeft size={17}/> Прогресс</a>
     <p className="eyebrow eyebrow-top">{attempt.mode==='practice'?'ТРЕНИРОВКА ЗАВЕРШЕНА':'ТЕСТ ЗАВЕРШЁН'}</p><h1 className="page-title tight">{attempt.title}</h1>
     <div className="result">
@@ -59,7 +51,7 @@ function Results({attempt}:{attempt:Extract<Attempt,{done:true}>}) {
         {r.previous!==null&&<p>Предыдущая попытка: {r.previous}% · разница {r.percent-r.previous>0?'+':''}{r.percent-r.previous} п. п.</p>}</div>
     </div>
     <div className="actions"><button className="btn accent" onClick={()=>void share()}><Download size={17}/> Карточка результата</button>
-      {telegram()?.initData&&<button className="btn secondary" onClick={shareText}><Share2 size={17}/> Поделиться в Telegram</button>}</div>
+      <ExternalLink href={shareText} className="btn secondary" telegramShare><Share2 size={17}/> Поделиться в Telegram</ExternalLink></div>
     {notice&&<p className="hint" role="status">{notice}</p>}
     <section className="section"><h2>Разбор ответов</h2><div className="review-list">
       {[...r.review].sort((a,b)=>Number(a.accurate)-Number(b.accurate)).map(q=><details key={q.position}>

@@ -53,6 +53,7 @@ test('developer grants the teacher role and the teacher receives an invited lear
     await page.getByRole('link',{name:'Поделиться в Telegram'}).click();
     const shareUrl=await page.evaluate(()=>sessionStorage.getItem('classroom-share'));
     expect(new URL(shareUrl!).searchParams.get('url')).toBe(await developerLink.inputValue());
+    expect(shareUrl).not.toContain('+');
     await page.getByRole('button',{name:'Выйти из просмотра'}).click();
     await page.getByRole('button',{name:'Вид ученика'}).click();
     await expect(page.getByRole('link',{name:'Панель владельца'})).toHaveCount(0);
@@ -72,9 +73,22 @@ test('developer grants the teacher role and the teacher receives an invited lear
     await studentPage.getByRole('textbox',{name:'Имя и фамилия'}).fill('Анна Ученица');
     await studentPage.getByRole('button',{name:'Вступить'}).click();
     await expect(studentPage.getByText('11 класс · Анна Ученица')).toBeVisible();
+    await studentPage.reload();
+    await expect(studentPage.getByText('11 класс · Анна Ученица')).toBeVisible({timeout:3000});
+    await studentPage.goto('/#/');
+    await studentPage.reload();
+    await expect(studentPage.getByRole('heading',{name:'Вступить в группу'})).toHaveCount(0);
     await teacherPage.getByRole('button',{name:'Обновить результаты'}).click();
     await teacherPage.getByRole('button',{name:'Анна Ученица · Пройдено тестов: 0'}).click();
     await expect(teacherPage.getByText('Завершённых тестов пока нет.')).toBeVisible();
+    await teacherPage.getByRole('button',{name:'Создать группу «10 класс»'}).click();
+    await expect(teacherPage.getByRole('button',{name:'10 класс',exact:true})).toHaveAttribute('aria-pressed','true');
+    await expect(link).not.toHaveValue(sharedLink);
+    await teacherPage.getByRole('button',{name:'11 класс',exact:true}).click();
+    await teacherPage.getByRole('button',{name:'Заменить ссылку'}).click();
+    await expect(link).not.toHaveValue(sharedLink);
+    await studentPage.goto('/#/join/'+invite.slice(6));
+    await expect(studentPage.getByRole('alert')).toContainText('Попросите учителя прислать новую ссылку');
   }finally{
     await teacherPage.close();
     await studentPage.close();

@@ -1,8 +1,9 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Copy, GraduationCap, Plus, Send } from 'lucide-react';
-import { call, telegram, type Attempt, type History } from './api';
+import { call, type Attempt, type History } from './api';
 import { Loading, Notice } from './App';
+import { ExternalLink, telegramShareHref } from './ExternalLink';
 
 type Group={id:string;grade:10|11;invite:string};
 type Student={id:string;name:string;tests:number};
@@ -57,18 +58,13 @@ function Roster({group}:{group:Group}){
       await cache.invalidateQueries({queryKey:['classroom']});
     }});
   const link='https://t.me/HistoriaBYBot?startapp=class_'+group.invite;
-  const share=new URL('https://t.me/share/url');
-  share.searchParams.set('url',link);
-  share.searchParams.set('text',`Приглашение в группу «${group.grade} класс» для подготовки по истории в Historia BY.`);
+  const share=telegramShareHref(link,`Приглашение в группу «${group.grade} класс» для подготовки по истории в Historia BY.`);
   return <section className="section classroom">
     <h2>{group.grade} класс</h2>
     <div className="editor">
       <label>Ссылка для учеников<input value={link} readOnly onFocus={event=>event.target.select()}/></label>
       <div className="actions">
-        <a className="btn accent" href={share.href} target="_blank" rel="noopener noreferrer" onClick={event=>{
-          const app=telegram();
-          if(app?.initData&&app.openTelegramLink){app.openTelegramLink(share.href);event.preventDefault();}
-        }}><Send size={17}/> Поделиться в Telegram</a>
+        <ExternalLink className="btn accent" href={share} telegramShare><Send size={17}/> Поделиться в Telegram</ExternalLink>
         <button className="btn secondary" onClick={async()=>{
           try{await navigator.clipboard.writeText(link);setFeedback('Ссылка скопирована.');}
           catch{setFeedback('Выделите ссылку и скопируйте её вручную.');}
@@ -100,12 +96,15 @@ function Roster({group}:{group:Group}){
 }
 
 export default function Teacher({preview}:{preview:boolean}){
-  const cache=useQueryClient(),[chosen,setChosen]=useState<string|null>(null);
+  const cache=useQueryClient(),[chosen,setChosen]=useState<number|null>(null);
   const groups=useQuery({queryKey:['classroom','groups'],
     queryFn:({signal})=>call<Group[]>('teacher.groups',{},signal)});
   const create=useMutation({mutationFn:(grade:number)=>call('teacher.create',{grade}),
-    onSuccess:()=>cache.invalidateQueries({queryKey:['classroom','groups']})});
-  const group=groups.data?.find(item=>item.id===chosen)??groups.data?.[0];
+    onSuccess:async(_,grade)=>{
+      await cache.invalidateQueries({queryKey:['classroom','groups']});
+      setChosen(grade);
+    }});
+  const group=groups.data?.find(item=>item.grade===chosen)??groups.data?.[0];
   const availableGrades=[10,11].filter(grade=>!groups.data?.some(item=>item.grade===grade));
   return <>
     <h1 className="page-title">Кабинет учителя</h1>
@@ -116,7 +115,7 @@ export default function Teacher({preview}:{preview:boolean}){
     {create.error&&<Notice error={create.error}/>}
     {groups.data&&<div className="actions" aria-label="Группы подготовки">
       {groups.data.map(item=><button key={item.id} className={'btn '+(group?.id===item.id?'accent':'secondary')}
-        aria-pressed={group?.id===item.id} onClick={()=>setChosen(item.id)}><GraduationCap size={18}/>{item.grade} класс</button>)}
+        aria-pressed={group?.id===item.id} onClick={()=>setChosen(item.grade)}><GraduationCap size={18}/>{item.grade} класс</button>)}
       {availableGrades.map(grade=><button key={grade}
         className="btn secondary" disabled={create.isPending} onClick={()=>create.mutate(grade)}><Plus size={16}/> Создать группу «{grade} класс»</button>)}
     </div>}

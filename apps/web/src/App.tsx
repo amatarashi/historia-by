@@ -259,7 +259,7 @@ export default function App() {
       const t=telegram(),launch=launchData();
       t?.ready();t?.expand();setHasLaunch(Boolean(launch));
       const param=new URLSearchParams(launch).get('start_param')??'';
-      if(!inviteOpened.current&&/^class_[\da-f-]{36}$/i.test(param)){
+      if(!inviteOpened.current&&!window.location.hash.startsWith('#/')&&/^class_[\da-f-]{36}$/i.test(param)){
         inviteOpened.current=true;
         navigate('/join/'+param.slice(6));
       }

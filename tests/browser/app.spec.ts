@@ -223,7 +223,7 @@ test('numbered tests resume after reload and recover after interrupted submissio
     await page.getByRole('button',{name:'Подтвердить ответ'}).click();
   }
   await expect(page.getByRole('heading',{name:'10 из 10 верно'})).toBeVisible();
-  await page.getByRole('button',{name:'Поделиться в Telegram'}).click();
+  await page.getByRole('link',{name:'Поделиться в Telegram'}).click();
   const shared=await page.evaluate(()=>sessionStorage.getItem('test-telegram-link'));
   const title=await page.locator('h1').innerText();
   const query=new URL(shared!).search.slice(1);
