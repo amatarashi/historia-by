@@ -90,12 +90,12 @@ function QuestionForm({attempt,onExit}:{attempt:Extract<Attempt,{done:false}>;on
       <fieldset disabled={submit.isPending} className="question"><legend>{q.prompt}</legend>
         {q.kind==='multiple'&&<p className="hint">Выберите все подходящие варианты.</p>}
         {q.kind==='order'&&<><p className="hint">Переместите события от раннего к позднему.</p>
-          <ol className="answer-list">{order.map((key,i)=><li className="answer arrange" key={key}><span className="pill">{i+1}</span><span>{q.options.find(x=>x.id===key)?.label}</span>
+          <ol className="answer-list structured-answers">{order.map((key,i)=><li className="answer arrange" key={key}><span className="pill">{i+1}</span><span>{q.options.find(x=>x.id===key)?.label}</span>
             <button type="button" className="circle" aria-label="Поднять" disabled={i===0} onClick={()=>move(i,-1)}><ArrowUp size={18}/></button>
             <button type="button" className="circle" aria-label="Опустить" disabled={i===order.length-1} onClick={()=>move(i,1)}><ArrowDown size={18}/></button>
           </li>)}</ol><button type="button" className="btn secondary small" onClick={()=>setOrderChanged(true)}>Использовать текущий порядок</button></>}
         {q.kind==='match'&&<><p className="hint">Установите соответствия один к одному.</p>
-          <div className="answer-list">{left.map(o=><label className="answer match" key={o.id}><span>{o.label}</span>
+          <div className="answer-list structured-answers">{left.map(o=><label className="answer match" key={o.id}><span>{o.label}</span>
             <select value={pairs[o.id]??''} onChange={e=>setPairs({...pairs,[o.id]:e.target.value})}><option value="">Выберите</option>
               {right.map(r=><option key={r.id} value={r.id}>{r.label}</option>)}</select></label>)}</div></>}
         {q.kind!=='order'&&q.kind!=='match'&&<div className="answer-list">{q.options.map((o,i)=>{
