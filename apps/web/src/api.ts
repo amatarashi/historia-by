@@ -18,7 +18,11 @@ export type History = {id:string;title:string;finished_at:string;targets:string[
 export type Progress = {tests:number;answers:number;accuracy:number|null;streak:number;mistakes:number;history:History[];
   topics:{id:string;title:string;textbook:string;attempts:number;best:number;average:number}[];
   achievements:{id:string;title:string;description:string;earned:boolean}[]};
-export type Session = {role:'OWNER'|'STUDENT';settings:Settings;progress:Progress;active:string|null;canDiscard?:boolean;
+export type Role = 'OWNER'|'TEACHER'|'STUDENT';
+export const roleLabel:Record<Role,string>={OWNER:'Разработчик',TEACHER:'Учитель',STUDENT:'Ученик'};
+export type RolePreview = 'teacher'|'student'|null;
+export type StudentGroup = {id:string;grade:10|11;name:string};
+export type Session = {role:Role;developer?:boolean;telegramId?:string;groups?:StudentGroup[];settings:Settings;progress:Progress;active:string|null;canDiscard?:boolean;
   maintenance:boolean;notifications:{id:number;message:string}[];announcements:{id:number;message:string}[]};
 
 type TelegramWebApp = {
@@ -46,8 +50,8 @@ function apiEndpoint(value: unknown): string | undefined {
 const configured = apiEndpoint(import.meta.env.VITE_API_URL);
 export const apiAvailable = configured !== undefined;
 export const launchData = () => telegram()?.initData ?? '';
-let studentPreview = false;
-export function setStudentPreview(value:boolean) { studentPreview=value; }
+let rolePreview:RolePreview = null;
+export function setRolePreview(value:RolePreview) { rolePreview=value; }
 const messages: Record<string,string> = {
   telegram_auth:'Сессия истекла. Закройте приложение и откройте его снова через Telegram.',
   forbidden:'У вас нет доступа к этому разделу.', not_found:'Запись не найдена.',
@@ -76,7 +80,7 @@ export async function call<T>(action:string,input:Record<string,unknown>={},sign
   try {
     const response=await fetch(configured,{
       method:'POST',signal:controller.signal,headers:{'Content-Type':'application/json','X-Telegram-Init-Data':credentials},
-      body:JSON.stringify({action,input:{...input,preview:studentPreview}}),
+      body:JSON.stringify({action,input:{...input,preview:rolePreview==='student',rolePreview:rolePreview??undefined}}),
     });
     const value:unknown = await response.json().catch(error => {
       if (controller.signal.aborted) throw error;

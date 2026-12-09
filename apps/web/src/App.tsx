@@ -1,9 +1,9 @@
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient, useMutation } from '@tanstack/react-query';
 import { ArrowDownRight, ArrowLeft, ArrowRight, ArrowUpRight, BookOpen, ChartNoAxesColumn, Expand,
-  Flame, Home, Minimize, Moon, Settings2, Shuffle, Sun, Target, UserRound } from 'lucide-react';
+  Flame, GraduationCap, Home, Minimize, Moon, Settings2, Shuffle, Sun, Target, UserRound } from 'lucide-react';
 import { type Attempt, type Book, type Paragraph, type Progress, type Session, type Theme, telegram, call,
-  apiAvailable, launchData, emptyProgress, publicCatalog, setStudentPreview } from './api';
+  apiAvailable, launchData, emptyProgress, publicCatalog, setRolePreview, type RolePreview } from './api';
 import icon from './assets/icon.svg';
 import { ArchiveImage } from './ArchiveImage';
 import VolumeContents from './VolumeContents';
@@ -12,6 +12,8 @@ import Exhibition, { volumeDesign } from './Exhibition';
 const Quiz = lazy(()=>import('./Quiz'));
 const Profile = lazy(()=>import('./Profile'));
 const Admin = lazy(()=>import('./Admin'));
+const Teacher = lazy(()=>import('./Teacher'));
+const JoinClassroom = lazy(()=>import('./JoinClassroom'));
 const ProgressView = lazy(()=>import('./Progress'));
 const PhotoCredits = lazy(()=>import('./PhotoCredits'));
 const nav = [{href:'/',label:'Главная',Icon:Home},{href:'/books',label:'Учебники',Icon:BookOpen},
@@ -187,7 +189,8 @@ function ExitConfirmation({request,busy,error,onYes,onNo,onCloseApp}:{
 
 export default function App() {
   const [route,setRoute]=useState(current),[theme,setTheme]=useState(localTheme),[light,setLight]=useState(()=>window.matchMedia('(prefers-color-scheme: light)').matches);
-  const [preview,setPreview]=useState(false),[deleted,setDeleted]=useState(false);
+  const [preview,setPreview]=useState<RolePreview>(null),[deleted,setDeleted]=useState(false);
+  const inviteOpened=useRef(false);
   const [hasLaunch,setHasLaunch]=useState(()=>Boolean(launchData()));
   const [exit,setExit]=useState<ExitRequest|null>(null);
   const approvedPath=useRef<string|null>(null);
@@ -204,6 +207,7 @@ export default function App() {
   const [,screen,bookId,topicId]=route.split('/');
   const isQuiz=screen==='attempt';
   const active=session.data;
+  const navigation=active?.role==='TEACHER'?[...nav,{href:'/teacher',label:'Кабинет',Icon:GraduationCap}]:nav;
   const attempt=useQuery({queryKey:['attempt',bookId],queryFn:({signal})=>call<Attempt>('attempt',{id:bookId},signal),
     enabled:isQuiz&&!!bookId&&!!active&&!active.maintenance});
   const runningId=isQuiz&&bookId&&(attempt.data ? !attempt.data.done : active?.active===bookId) ? bookId : null;
@@ -251,10 +255,18 @@ export default function App() {
     return ()=>window.removeEventListener('hashchange',sync);
   },[route,runningId,requestRoute]);
   useEffect(()=>{
-    const init=()=>{const t=telegram();t?.ready();t?.expand();setHasLaunch(Boolean(launchData()));};
+    const init=()=>{
+      const t=telegram(),launch=launchData();
+      t?.ready();t?.expand();setHasLaunch(Boolean(launch));
+      const param=new URLSearchParams(launch).get('start_param')??'';
+      if(!inviteOpened.current&&/^class_[\da-f-]{36}$/i.test(param)){
+        inviteOpened.current=true;
+        navigate('/join/'+param.slice(6));
+      }
+    };
     init();window.addEventListener('load',init);
     return ()=>window.removeEventListener('load',init);
-  },[]);
+  },[navigate]);
   useEffect(()=>{
     if(!runningId)return;
     const app=hasLaunch?telegram():undefined;
@@ -290,15 +302,19 @@ export default function App() {
   const catalog=books.data ?? (enabled ? [] : publicCatalog);
   const book=catalog.find(b=>b.id===bookId),topic=book?.sections.flatMap(s=>s.paragraphs).find(x=>x.id===topicId);
   const applyTheme=(value:Theme)=>{setTheme(value);rememberTheme(value);};
-  const togglePreview=(value:boolean)=>{setStudentPreview(value);setPreview(value);go('/');};
+  const togglePreview=(value:RolePreview)=>{
+    setRolePreview(value);setPreview(value);
+    cache.removeQueries({queryKey:['classroom']});
+    navigate(value==='teacher'?'/teacher':value==='student'?'/':'/admin');
+  };
   const app=hasLaunch?telegram():undefined;
   useLayoutEffect(()=>{window.scrollTo({top:0,behavior:'instant'});},[route]);
   return <><a className="skip" href="#main" onClick={e=>{e.preventDefault();const main=document.getElementById('main');main?.focus({preventScroll:true});main?.scrollIntoView();}}>К содержанию</a>
     <header className="top"><div className="top-inner"><a className="brand" href="#/" aria-label="historia., главная"><img src={icon} width="33" height="33" alt=""/><b>historia<span>.</span></b></a>
-      <nav className="desktop-nav" aria-label="Разделы">{nav.map(x=><a key={x.href} href={'#'+x.href}
+      <nav className="desktop-nav" aria-label="Разделы">{navigation.map(x=><a key={x.href} href={'#'+x.href}
         aria-current={(x.href==='/'?route==='/':route.startsWith(x.href))?'page':undefined}>{x.label}</a>)}</nav>
       <div className="top-actions">
-        {preview&&<button className="btn secondary small" onClick={()=>togglePreview(false)}>Выйти из просмотра</button>}
+        {preview&&<button className="btn secondary small" onClick={()=>togglePreview(null)}>Выйти из просмотра</button>}
         {active?.role==='OWNER'&&<a className="circle" href="#/admin" aria-label="Панель владельца"><Settings2 size={19}/></a>}
         {hasLaunch&&<FullscreenButton/>}
         <button className="circle" onClick={()=>applyTheme(resolvedTheme==='dark'?'light':'dark')} aria-label="Переключить тему">{resolvedTheme==='dark'?<Sun size={18}/>:<Moon size={18}/>}</button>
@@ -320,8 +336,10 @@ export default function App() {
             :isQuiz?(active&&bookId?<Quiz attempt={attempt} onExit={()=>requestRoute(exitTarget.current)}/>:<p className="notice">Откройте тест через Telegram.</p>)
             :screen==='progress'?<ProgressView progress={p} session={active} busy={start.isPending} practice={()=>requestStart({mode:'practice'})}/>
             :screen==='profile'?<Profile session={active} theme={theme} applyTheme={applyTheme} deleted={()=>{cache.clear();setDeleted(true);}}/>
+            :screen==='teacher'?(active?.role==='TEACHER'?<Teacher preview={preview==='teacher'}/>:<p className="notice">Кабинет доступен учителю.</p>)
+            :screen==='join'?(active?.role==='STUDENT'&&bookId?<JoinClassroom invite={bookId} done={()=>navigate('/profile')}/>:<p className="notice">Откройте приглашение через Telegram в режиме ученика.</p>)
             :screen==='sources'?<PhotoCredits/>
-            :screen==='admin'?(active?.role==='OWNER'?<Admin preview={()=>togglePreview(true)}/>:<p className="notice">Панель доступна владельцу.</p>)
+            :screen==='admin'?(active?.role==='OWNER'?<Admin preview={togglePreview}/>:<p className="notice">Панель доступна владельцу.</p>)
             :<Dashboard books={catalog} session={active} busy={start.isPending} start={()=>requestStart({})}/>}
             </div>
           </Suspense>
@@ -336,7 +354,7 @@ export default function App() {
         app.close?.();
       }}):undefined}/>}
     <footer><span>historia.</span><a href="#/sources">Источники изображений</a><a href="#/profile">Конфиденциальность <ArrowDownRight size={13}/></a></footer>
-    {!isQuiz&&<nav className="mobile-nav" aria-label="Основная навигация">{nav.map(({href,label,Icon})=><a key={href} href={'#'+href}
+    {!isQuiz&&<nav className={'mobile-nav'+(active?.role==='TEACHER'?' mobile-nav-teacher':'')} aria-label="Основная навигация">{navigation.map(({href,label,Icon})=><a key={href} href={'#'+href}
       aria-current={(href==='/'?route==='/':route.startsWith(href))?'page':undefined}><Icon size={21}/>{label}</a>)}</nav>}
   </>;
 }

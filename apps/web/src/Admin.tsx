@@ -1,18 +1,19 @@
 import { useState } from 'react';
 import { useMutation,useQuery,useQueryClient } from '@tanstack/react-query';
 import { Archive, Database, Eye, FileJson, Plus } from 'lucide-react';
-import { type Book, call } from './api';
+import { type Book, type RolePreview, call } from './api';
 import { Notice,Loading } from './App';
+import People from './People';
 
 type Entry = Record<string,unknown> & {id:string;paragraph:string;status:string;prompt:string};
 type Config = {catalog:Book[];users:number;attempts:number;questions:number;settings:{scale:number[];maintenance:boolean};
   announcements:{id:number;message:string;visible:boolean}[];logs:{id:number;action:string;detail:unknown;created_at:string}[]};
 const statuses={draft:'Черновик',review:'Требует проверки',verified:'Проверен',published:'Опубликован',archived:'Архивирован'};
-const tabs={overview:'Обзор',content:'Учебники и темы',questions:'Вопросы',imports:'Импорт',announcements:'Объявления',settings:'Настройки',logs:'Журнал'};
+const tabs={overview:'Обзор',people:'Пользователи',content:'Учебники и темы',questions:'Вопросы',imports:'Импорт',announcements:'Объявления',settings:'Настройки',logs:'Журнал'};
 const emptyQuestion={id:'',paragraph:'',status:'draft',kind:'single',difficulty:'standard',prompt:'',explanation:'',
   correct:'a',options:[{id:'a',label:''},{id:'b',label:''},{id:'c',label:''},{id:'d',label:''}],pages:[]};
 
-export default function Admin({preview}:{preview:()=>void}) {
+export default function Admin({preview}:{preview:(role:RolePreview)=>void}) {
   const [tab,setTab]=useState<keyof typeof tabs>('overview'),[search,setSearch]=useState(''),[status,setStatus]=useState('');
   const [paragraph,setParagraph]=useState(''),[offset,setOffset]=useState(0),[chosen,setChosen]=useState<string[]>([]);
   const [text,setText]=useState(''),[notice,setNotice]=useState(''),[bulk,setBulk]=useState('review');
@@ -39,11 +40,13 @@ export default function Admin({preview}:{preview:()=>void}) {
   const data=overview.data;
   const paragraphs=data.catalog.flatMap(b=>b.sections.flatMap(s=>s.paragraphs.map(p=>({p,label:`${b.grade}.${b.part} · § ${p.number} ${p.title}` }))));
   return <><div className="section-head"><h1 className="page-title">Панель владельца</h1>
-    <button className="btn secondary" onClick={preview}><Eye size={18}/> Вид ученика</button></div>
+    <div className="actions"><button className="btn secondary" onClick={()=>preview('teacher')}><Eye size={18}/> Вид учителя</button>
+    <button className="btn secondary" onClick={()=>preview('student')}><Eye size={18}/> Вид ученика</button></div></div>
     <nav className="tabs" aria-label="Управление">{Object.entries(tabs).map(([k,label])=><button key={k} aria-pressed={tab===k}
       className={'btn small '+(tab===k?'accent':'secondary')} onClick={()=>switchTab(k as keyof typeof tabs)}>{label}</button>)}</nav>
     {mutate.error&&<Notice error={mutate.error}/>}
     {notice&&<p className="notice" role="status">{notice}</p>}
+    {tab==='people'&&<People/>}
     {tab==='overview'&&<div className="stats">
       <article><span>Пользователи</span><strong>{data.users}</strong></article>
       <article><span>Завершённые попытки</span><strong>{data.attempts}</strong></article>

@@ -1,4 +1,4 @@
-import { telegramUser } from '../_shared/telegram.ts';
+import { telegramProfile } from '../_shared/telegram.ts';
 import { parseAction } from '../_shared/schema.ts';
 
 const env = (key: string) => Deno.env.get(key) ?? '';
@@ -23,7 +23,7 @@ Deno.serve(async (request) => {
     return new Response(null,{status:204,headers});
   }
   if (request.method !== 'POST') return send({error:'method'},405);
-  const user = await telegramUser(request.headers.get('x-telegram-init-data') ?? '',env('TELEGRAM_BOT_TOKEN'));
+  const user = await telegramProfile(request.headers.get('x-telegram-init-data') ?? '',env('TELEGRAM_BOT_TOKEN'));
   if (!user) return send({error:'telegram_auth'},401);
   let name: string | undefined;
   try {
@@ -50,7 +50,8 @@ Deno.serve(async (request) => {
     if (!parsed?.success) return send({error:'invalid',issues:parsed?.error.issues.map(x=>x.path.join('.'))},400);
     const result = await fetch(backend+'/rest/v1/rpc/historia_api',{
       method:'POST',headers:{apikey:key,Authorization:'Bearer '+key,'Content-Type':'application/json'},
-      body:JSON.stringify({uid:user,owner_access:String(user)===env('OWNER_TELEGRAM_ID'),action:body.action,input:parsed.data}),
+      body:JSON.stringify({uid:user.id,owner_access:String(user.id)===env('OWNER_TELEGRAM_ID'),action:body.action,
+        input:{...parsed.data,...(body.action==='bootstrap'?{_telegramProfile:user}:{})}}),
     });
     if (!result.ok) {
       const failure = await result.json().catch(() => ({}));

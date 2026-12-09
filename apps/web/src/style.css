@@ -265,6 +265,10 @@ small { display: block; color: var(--muted); font-size: .79rem; }
 .editor textarea { width: 100%; font-family: monospace; }
 .filters > * { max-width: 100%; }
 .filters select { max-width: min(100%, 360px); }
+.classroom-score { display: grid; justify-items: start; gap: 5px; }
+.classroom-score .btn { height: auto; text-align: left; }
+.classroom-score small { color: var(--muted); }
+.classroom .list button[aria-pressed='true'] { background: var(--selected); color: var(--accent-ink); }
 :where(input:not([type=checkbox],[type=radio]), select, textarea) { min-height: 44px; padding: 8px 10px; border: 1px solid var(--control-line); border-radius: 2px; background: var(--surface); }
 input::placeholder { color: var(--muted); opacity: 1; }
 .announcement > span { flex: 1; }
@@ -308,6 +312,7 @@ footer a:hover { color: var(--accent-ink); }
   .mobile-nav a svg { width: 30px; height: 28px; padding: 4px; border-radius: 8px; }
   .mobile-nav a[aria-current] svg { background: var(--selected); }
   .mobile-nav a:focus-visible { outline-offset: -3px; }
+  .mobile-nav.mobile-nav-teacher { grid-template-columns: repeat(5, minmax(0, 1fr)); }
   .content:not(.quiz-shell) + footer { margin-bottom: calc(var(--nav-height) + var(--safe-bottom)); }
   .hero { grid-template-columns: 1fr; grid-template-rows: auto auto auto; grid-template-areas: "figure" "copy" "panel"; min-height: 0; }
   .hero-copy { padding: 20px 17px 16px; }

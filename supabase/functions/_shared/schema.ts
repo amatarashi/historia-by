@@ -10,7 +10,10 @@ const scale = z.array(z.number().int().min(0).max(100)).length(10)
   .refine((x) => x[0] === 0 && x.every((n,i) => i === 0 || n > x[i-1]));
 const answer = z.union([slug,z.array(slug).max(20),z.record(slug,slug)]);
 const attempt = { id: z.uuid() };
-const base = { preview: z.boolean().optional() };
+const base = { preview: z.boolean().optional(), rolePreview:z.enum(['teacher','student']).optional() };
+const group={group:z.uuid()};
+const telegramId=z.string().regex(/^[1-9][0-9]{0,15}$/);
+const offset=z.number().int().min(0).optional();
 
 export const question = z.object({
   id: slug, paragraph: slug, status, kind: z.enum(['single','multiple','boolean','order','match']),
@@ -33,21 +36,33 @@ const schemas = {
   start: z.object({ ...base, mode: z.enum(['test','practice']), size: z.union([z.literal(10),z.literal(20)]),
     paragraphs: z.array(slug).max(100).optional(), book: slug.optional(), variant: z.number().int().min(1).max(6).optional() }),
   settings: z.object({ ...base, theme: z.enum(['auto','light','dark']).optional(), notices: z.boolean().optional() }),
-  'admin.overview': z.object({}),
-  'admin.questions': z.object({ search: z.string().trim().max(120).optional(), paragraph: slug.optional(),
+  'admin.overview': z.object(base),
+  'admin.people':z.object({...base,search:z.string().trim().max(120),offset}),
+  'admin.teacher':z.object({...base,id:telegramId,enabled:z.boolean()}),
+  'teacher.groups':z.object(base),
+  'teacher.create':z.object({...base,grade:z.union([z.literal(10),z.literal(11)])}),
+  'teacher.roster':z.object({...base,...group}),
+  'teacher.results':z.object({...base,...group,student:telegramId,offset}),
+  'teacher.review':z.object({...base,...group,...attempt}),
+  'teacher.remove':z.object({...base,...group,student:telegramId}),
+  'teacher.rotate':z.object({...base,...group}),
+  'student.invite':z.object({...base,invite:z.uuid()}),
+  'student.join':z.object({...base,invite:z.uuid(),name:z.string().trim().min(1).max(100)}),
+  'student.leave':z.object({...base,...group}),
+  'admin.questions': z.object({ ...base,search: z.string().trim().max(120).optional(), paragraph: slug.optional(),
     status: status.optional(), offset: z.number().int().min(0).max(10000).optional() }),
-  'admin.import': z.object({ questions: z.array(question).min(1).max(100)
+  'admin.import': z.object({ ...base,questions: z.array(question).min(1).max(100)
     .refine(q => new Set(q.map(x => x.id)).size === q.length) }),
-  'admin.status': z.object({ ids: z.array(slug).min(1).max(100), status }),
+  'admin.status': z.object({ ...base,ids: z.array(slug).min(1).max(100), status }),
   'admin.content': z.discriminatedUnion('kind',[
-    z.object({ kind:z.literal('textbook'), ...identifier, grade:z.union([z.literal(10),z.literal(11)]),
+    z.object({ ...base,kind:z.literal('textbook'), ...identifier, grade:z.union([z.literal(10),z.literal(11)]),
       part:z.union([z.literal(1),z.literal(2)]),year:z.number().int().min(1900).max(2100),subtitle:title,published }),
-    z.object({ kind:z.literal('section'), ...identifier,textbook:slug,number:title,position }),
-    z.object({ kind:z.literal('paragraph'), ...identifier,section:slug,number:title,position,first_page:page,last_page:page,
+    z.object({ ...base,kind:z.literal('section'), ...identifier,textbook:slug,number:title,position }),
+    z.object({ ...base,kind:z.literal('paragraph'), ...identifier,section:slug,number:title,position,first_page:page,last_page:page,
       summary:z.string().max(1200).optional(),published }).refine(p => p.last_page >= p.first_page),
   ]),
-  'admin.settings': z.object({ maintenance: z.boolean().optional(), scale: scale.optional() }),
-  'admin.announcement': z.object({ id:z.number().int().positive().optional(),
+  'admin.settings': z.object({ ...base,maintenance: z.boolean().optional(), scale: scale.optional() }),
+  'admin.announcement': z.object({ ...base,id:z.number().int().positive().optional(),
     message:z.string().trim().min(1).max(500).optional(),visible:z.boolean().optional() })
     .refine(x => Boolean(x.id || x.message)),
 };
