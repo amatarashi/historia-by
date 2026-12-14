@@ -33,11 +33,17 @@ it('limits draft access to the owner, orders pages, and revokes group access',as
     expect(await api(student,'teacher.notePage',body)).toEqual({error:'forbidden'});
     expect(await api(student,'student.notePage',body)).toEqual({error:'not_found'});
     expect(await api(student,'student.notes',{group})).toEqual([]);
+    const text='Беларусь. Мінск і Полацк';
+    expect(await api(other,'teacher.noteText',{...body,text})).toEqual({error:'not_found'});
+    expect(await api(teacher,'teacher.noteText',{...body,text})).toEqual({ok:true});
+    expect(await api(teacher,'teacher.noteText',{...body,text:'duplicate'})).toEqual({error:'not_found'});
+    expect(await api(teacher,'teacher.notes',{group})).toMatchObject([{unread:[second]}]);
     await api(teacher,'teacher.noteEdit',{...body,move:1});
     await api(teacher,'teacher.notePublish',{group,note,published:true});
     expect(await api(teacher,'teacher.noteEdit',{...body,move:0})).toEqual({error:'forbidden'});
     expect(await api(student,'student.notes',{group})).toMatchObject([{pages:[second,first]}]);
-    expect(await api(student,'student.notePage',body)).toEqual({image});
+    expect(await api(student,'student.notePage',body)).toEqual({image,text});
+    expect(await api(teacher,'teacher.noteText',{...body,text:'edit',manual:true})).toEqual({error:'forbidden'});
     await api(student,'student.leave',{group});
     expect(await api(student,'student.notePage',body)).toEqual({error:'not_found'});
     await api(teacher,'teacher.notePublish',{group,note,published:false});

@@ -4,9 +4,10 @@ import {BookOpen,ChevronLeft,ChevronRight,FileUp,Plus,ScanLine,X} from 'lucide-r
 import {call} from './api';
 import {compress,readScans} from './scan';
 import ScanCamera from './ScanCamera';
+import {useTranscripts,type ScanPage} from './useTranscripts';
 import './notes.css';
 
-type Note={id:string;title:string;published:boolean;pages:string[]};
+type Note={id:string;title:string;published:boolean;pages:string[];unread?:string[]};
 type Props={group:string;teacher?:boolean};
 const message=(error:unknown)=>error instanceof Error?error.message:'Не удалось сохранить изменения.';
 
@@ -50,6 +51,9 @@ function Reader({group,teacher,initial,close}:Props&{initial:Note;close:()=>void
   const {id:note,title}=initial;
   const [pages,setPages]=useState(initial.pages);
   const [index,show]=useState(0);
+  const [draft,setDraft]=useState<string|null>(null);
+  const text=useTranscripts(group,note,initial.unread??[]);
+  const missing=text.unread.filter(id=>pages.includes(id));
   const [zoom,setZoom]=useState(false);
   const [camera,scan]=useState(false);
   const [busy,setBusy]=useState('');
@@ -61,16 +65,21 @@ function Reader({group,teacher,initial,close}:Props&{initial:Note;close:()=>void
   const editable=teacher&&!initial.published;
   const page=pages[index];
   const image=useQuery({queryKey:['note-image',group,note,page,teacher],enabled:!!page&&!camera&&!busy,
-    gcTime:0,retry:false,queryFn:({signal})=>call<{image:string}>(teacher?'teacher.notePage':'student.notePage',{group,note,page},signal)});
+    gcTime:0,retry:false,queryFn:({signal})=>call<ScanPage>(teacher?'teacher.notePage':'student.notePage',{group,note,page},signal)});
   useEffect(()=>{
     const modal=dialog.current!;
     stopped.current=false;
     modal.showModal();
     return ()=>{stopped.current=true;modal.close();};
   },[]);
-  async function save(canvas:HTMLCanvasElement){
+  useEffect(()=>{if(dialog.current&&!camera&&!busy)dialog.current.scrollTop=0;},[page,camera]);
+  async function save(canvas:HTMLCanvasElement,embedded?:string){
     const id=crypto.randomUUID();
-    await call('teacher.noteAdd',{group,note,page:id,image:compress(canvas)});
+    const jpeg=compress(canvas);
+    const extracted=embedded&&embedded.length<=30000?embedded:undefined;
+    const inline=extracted&&new Blob([JSON.stringify(extracted)]).size+jpeg.length<382000;
+    await call('teacher.noteAdd',{group,note,page:id,image:jpeg,text:inline?extracted:undefined});
+    if(!inline)text.enqueue([{page:id,image:jpeg,text:extracted}]);
     setPages(previous=>[...previous,id]);
     if(pages.length===119){scan(false);show(119);}
   }
@@ -81,10 +90,10 @@ function Reader({group,teacher,initial,close}:Props&{initial:Note;close:()=>void
     setError('');setBusy('Читаем файлы…');
     let added=0;
     try{
-      for await(const canvas of readScans(batch,120-pages.length)){
+      for await(const {canvas,text:embedded} of readScans(batch,120-pages.length)){
         if(stopped.current)break;
         setBusy('Сохраняем страницу '+(pages.length+added+1)+'…');
-        await save(canvas);
+        await save(canvas,embedded);
         show(pages.length+added++);
         if(stopped.current)break;
       }
@@ -103,14 +112,29 @@ function Reader({group,teacher,initial,close}:Props&{initial:Note;close:()=>void
       setPages(next);show(Math.max(0,Math.min(index+move,next.length-1)));
     }catch(err){setError(message(err));}finally{setBusy('');}
   }
-  const exit=()=>{if(!busy){if(camera)scan(false);else close();}};
+  const exit=()=>{
+    if(busy)return;
+    if(camera)scan(false);
+    else if(draft!==null){if(draft===image.data?.text||window.confirm('Отменить правки текста?'))setDraft(null);}
+    else if(!text.pending||window.confirm('Остановить распознавание? Снимки сохранены. Продолжить можно из черновика.'))close();
+  };
   return <dialog className="note-reader" aria-label={title} ref={dialog} onCancel={e=>{e.preventDefault();exit();}}>
     <header><div><small>{initial.published?'Конспект группы':'Черновик · сохраняется автоматически'}</small><h2>{title}</h2></div>
       {!camera&&<button className="circle" aria-label="Закрыть конспект" disabled={!!busy} onClick={exit}><X/></button>}</header>
+    {text.pending>0&&<p className="hint" aria-live="polite">Распознаём текст · осталось страниц {text.pending}</p>}
+    {text.warning&&<p role="alert">{text.warning}</p>}
     {camera&&pages.length<120?<ScanCamera count={pages.length} save={save} close={()=>{scan(false);show(Math.max(0,pages.length-1));}}/>:<>
       {busy&&<div role="status">{busy} {busy.startsWith('Сохраняем страницу')&&<button className="btn secondary" onClick={()=>{stopped.current=true;}}>Остановить</button>}</div>}
       {error&&<p role="alert">{error}</p>}
-      {remove?<div className="editor">
+      {draft!==null?<div className="editor">
+        <label>Текст страницы<textarea rows={10} value={draft} maxLength={30000} onChange={e=>setDraft(e.target.value)}/></label>
+        <div className="actions"><button className="btn accent" disabled={!!busy} onClick={async()=>{
+          setBusy('Сохраняем…');setError('');
+          try{await text.store(page,draft.trim(),true);setDraft(null);}
+          catch(err){setError(message(err));}finally{setBusy('');}
+        }}>Сохранить текст</button>
+        <button className="btn secondary" disabled={!!busy} onClick={()=>setDraft(null)}>Отмена</button></div>
+      </div>:remove?<div className="editor">
         <strong>{remove==='note'?'Удалить конспект со всеми страницами?':'Удалить страницу '+(index+1)+'?'}</strong>
         <div className="actions"><button className="btn secondary" onClick={()=>setRemove(null)}>Отмена</button>
           <button className="btn accent" onClick={()=>void (remove==='note'?update('teacher.noteDelete'):update('teacher.noteEdit',0))}>Да, удалить</button></div>
@@ -127,6 +151,16 @@ function Reader({group,teacher,initial,close}:Props&{initial:Note;close:()=>void
             <strong>{index+1} из {pages.length}</strong>
             <button className="circle" disabled={index>=pages.length-1} aria-label="Следующая страница" onClick={()=>show(index+1)}><ChevronRight/></button>
           </div>
+          {image.data&&<section className="transcript">
+            {image.data.text?<><h3>Текст страницы</h3>{editable&&<small>Сверьте имена и даты с оригиналом перед публикацией.</small>}<p>{image.data.text}</p></>:
+              editable&&!text.pending&&<p className="hint">{image.data.text===null?'Текст ещё не распознан.':'Печатный текст не найден.'}</p>}
+            {editable&&!text.pending&&<div className="actions">
+              {missing.length>0&&<button className="btn secondary small" onClick={()=>text.enqueue(missing.map(page=>({page})))}>
+                Распознать страницы ({missing.length})</button>}
+              <button className="btn secondary small" onClick={()=>setDraft(image.data.text??'')}>{image.data.text?'Исправить текст':'Ввести текст'}</button>
+            </div>}
+            {image.data.text&&<h3>Оригинал с иллюстрациями</h3>}
+          </section>}
           <div className="note-paper" key={page}>
             {image.error?<div><p role="alert">{message(image.error)}</p><button className="btn secondary" onClick={()=>void image.refetch()}>Повторить загрузку страницы</button></div>:
               image.data?<button className={zoom?'magnify':''} aria-label={zoom?'Уменьшить страницу':'Увеличить страницу'} onClick={()=>setZoom(!zoom)}>
@@ -136,12 +170,12 @@ function Reader({group,teacher,initial,close}:Props&{initial:Note;close:()=>void
           {editable&&<div className="actions">
             <button className="btn secondary small" disabled={!index} onClick={()=>void update('teacher.noteEdit',-1)}>← Раньше</button>
             <button className="btn secondary small" disabled={index===pages.length-1} onClick={()=>void update('teacher.noteEdit',1)}>Позже →</button>
-            <button className="btn secondary small" onClick={()=>setRemove('page')}>Удалить страницу</button>
+            <button className="btn secondary small" disabled={!!text.pending} onClick={()=>setRemove('page')}>Удалить страницу</button>
           </div>}
         </>}
         {teacher&&<div className="actions">
-          <button className="btn accent" disabled={!pages.length} onClick={()=>void update('teacher.notePublish')}>{editable?'Опубликовать для группы':'Вернуть в черновики'}</button>
-          <button className="btn secondary small" onClick={()=>setRemove('note')}>Удалить конспект</button>
+          <button className="btn accent" disabled={!pages.length||!!text.pending} onClick={()=>void update('teacher.notePublish')}>{editable?'Опубликовать для группы':'Вернуть в черновики'}</button>
+          <button className="btn secondary small" disabled={!!text.pending} onClick={()=>setRemove('note')}>Удалить конспект</button>
         </div>}
       </fieldset>}
     </>}

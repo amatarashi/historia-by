@@ -13,6 +13,7 @@ const attempt = { id: z.uuid() };
 const base = { preview: z.boolean().optional(), rolePreview:z.enum(['teacher','student']).optional() };
 const group={group:z.uuid()};
 const note={...base,...group,note:z.uuid()};
+const transcript=z.string().max(30000);
 const notePage={...note,page:z.uuid()};
 const telegramId=z.string().regex(/^[1-9][0-9]{0,15}$/);
 const offset=z.number().int().min(0).optional();
@@ -46,7 +47,8 @@ const schemas = {
   'teacher.notePage':z.object(notePage),
   'student.notePage':z.object(notePage),
   'teacher.noteCreate':z.object({...base,...group,title:z.string().trim().min(1).max(100)}),
-  'teacher.noteAdd':z.object({...notePage,image:z.string().max(360000).startsWith('/9j/').pipe(z.base64())}),
+  'teacher.noteText':z.object({...notePage,text:transcript,manual:z.boolean().optional()}),
+  'teacher.noteAdd':z.object({...notePage,text:transcript.optional(),image:z.string().max(360000).startsWith('/9j/').pipe(z.base64())}),
   'teacher.noteEdit':z.object({...notePage,move:z.number().int().min(-1).max(1)}),
   'teacher.notePublish':z.object({...note,published:z.boolean()}),
   'teacher.noteDelete':z.object(note),

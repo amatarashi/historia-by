@@ -26,3 +26,9 @@ body:has(.note-reader[open]) { overflow:hidden }
 .scan-camera input { width:22px; height:22px }
 .scan-camera strong { color:var(--accent-ink) }
 .scan-camera p { margin:0; font-size:.9rem }
+
+.transcript p { white-space:pre-wrap; overflow-wrap:anywhere; line-height:1.75; user-select:text; -webkit-user-select:text }
+.transcript h3 { margin:.6em 0; color:var(--accent-ink) }
+.note-reader .editor textarea { font:inherit; line-height:1.6; min-width:0 }
+
+.note-reader .note-pager { position:sticky; top:0; z-index:1; background:var(--bg); padding-block:4px }

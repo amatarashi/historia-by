@@ -39,9 +39,12 @@ export async function* readScans(files:File[],remaining:number){
           canvas.width=Math.ceil(viewport.width);
           canvas.height=Math.ceil(viewport.height);
           await page.render({canvas,viewport}).promise;
+          const content=await page.getTextContent().catch(()=>null);
+          const text=content?.items.map(item=>'str' in item?item.str+(item.hasEOL?'\n':' '):'').join('')
+            .replace(/ +\n/g,'\n').replace(/\u0000/g,'').trim();
           page.cleanup();
           remaining--;
-          yield canvas;
+          yield {canvas,text};
         }
       }finally{await task.destroy();}
     }else{
@@ -50,7 +53,7 @@ export async function* readScans(files:File[],remaining:number){
       image.src=URL.createObjectURL(file);
       try{
         await image.decode();
-        yield scanFrame(image,image.naturalWidth,image.naturalHeight);
+        yield {canvas:scanFrame(image,image.naturalWidth,image.naturalHeight),text:undefined};
       }finally{ URL.revokeObjectURL(image.src); }
     }
   }
