@@ -12,6 +12,7 @@ import Exhibition, { volumeDesign } from './Exhibition';
 const Quiz = lazy(()=>import('./Quiz'));
 const Profile = lazy(()=>import('./Profile'));
 const Admin = lazy(()=>import('./Admin'));
+const Notes = lazy(()=>import('./Notes'));
 const Teacher = lazy(()=>import('./Teacher'));
 const JoinClassroom = lazy(()=>import('./JoinClassroom'));
 const ProgressView = lazy(()=>import('./Progress'));
@@ -100,6 +101,7 @@ function Dashboard({books, session,start, busy}:{books:Book[];session?:Session;s
   const p=session?.progress ?? emptyProgress;
   return <>
     <Exhibition books={books} attempt={session?.active}/>
+    {session?.role==='STUDENT'&&session.groups?.map(group=><Notes key={group.id} group={group.id}/>)}
     {session?.announcements.map(x=><p className="notice" key={x.id}>{x.message}</p>)}
     <section className="section"><div className="section-head"><h2>Учебники</h2>
       <a href="#/books" className="subtle-link">Все темы <ArrowUpRight size={16}/></a></div><BookCards books={books} progress={p}/></section>

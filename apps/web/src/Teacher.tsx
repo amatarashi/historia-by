@@ -1,3 +1,4 @@
+import Notes from './Notes';
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Copy, GraduationCap, Plus, Send } from 'lucide-react';
@@ -75,6 +76,7 @@ function Roster({group}:{group:Group}){
       </div>
       {feedback&&<p role="status">{feedback}</p>}
     </div>
+    <Notes group={group.id} teacher/>
     <div className="section-head"><h2>Ученики</h2><button className="btn secondary small" onClick={()=>{
       void cache.invalidateQueries({queryKey:['classroom']});
     }}>Обновить результаты</button></div>

@@ -1,0 +1,28 @@
+body:has(.note-reader[open]) { overflow:hidden }
+.notebook .list button { display:flex; gap:12px; align-items:center; text-align:left }
+.notebook .list strong { flex:1; overflow-wrap:anywhere }
+.notebook small { color:var(--muted) }
+.notebook .list svg { color:var(--accent-ink); flex:none }
+.note-reader {
+  --offset:calc(max(env(safe-area-inset-top,0px),var(--tg-safe-area-inset-top,0px)) + var(--tg-content-safe-area-inset-top,0px));
+  width:min(820px,100%); max-width:100%; max-height:calc(100dvh - var(--offset) - var(--safe-bottom));
+  top:var(--offset); bottom:var(--safe-bottom); background:var(--bg); color:var(--text); padding:clamp(12px,3vw,24px);
+  border:1px solid var(--line); border-radius:20px; overscroll-behavior:contain;
+}
+.note-reader::backdrop { background:#090a09bd }
+.note-reader header,.note-pager { display:flex; align-items:center; justify-content:space-between; gap:12px }
+.note-reader header { margin-bottom:16px }
+.note-reader h2 { overflow-wrap:anywhere; margin:0 }
+.note-reader fieldset,.scan-camera { display:grid; min-width:0; grid-template-columns:minmax(0,1fr); gap:12px; border:none; margin:0; padding:0 }
+.note-reader .actions>.btn { flex:1 1 auto }
+.note-reader [role=alert] { color:var(--error) }
+.note-pager { justify-content:center; gap:24px }
+.note-paper { overflow:auto; max-height:56dvh; border-radius:10px; text-align:center; background:var(--surface) }
+.note-paper button:has(img) { display:block; padding:0; width:100%; border:0; cursor:zoom-in }
+.note-paper img { display:block; width:100%; height:auto }
+.note-paper button.magnify { width:220%; cursor:zoom-out }
+.scan-camera video { display:block; background:#101210; width:100%; height:42dvh; object-fit:contain; border-radius:14px }
+.scan-camera label { display:flex; align-items:center; gap:10px }
+.scan-camera input { width:22px; height:22px }
+.scan-camera strong { color:var(--accent-ink) }
+.scan-camera p { margin:0; font-size:.9rem }

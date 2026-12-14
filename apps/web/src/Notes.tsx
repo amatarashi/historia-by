@@ -1,0 +1,149 @@
+import {useEffect,useRef,useState} from 'react';
+import {useQuery,useQueryClient} from '@tanstack/react-query';
+import {BookOpen,ChevronLeft,ChevronRight,FileUp,Plus,ScanLine,X} from 'lucide-react';
+import {call} from './api';
+import {compress,readScans} from './scan';
+import ScanCamera from './ScanCamera';
+import './notes.css';
+
+type Note={id:string;title:string;published:boolean;pages:string[]};
+type Props={group:string;teacher?:boolean};
+const message=(error:unknown)=>error instanceof Error?error.message:'Не удалось сохранить изменения.';
+
+export default function Notes({group,teacher=false}:Props){
+  const [selected,select]=useState<Note|null>(null);
+  const [creating,create]=useState(false);
+  const [busy,setBusy]=useState(false);
+  const [error,setError]=useState('');
+  const key=['notes',group,teacher];
+  const cache=useQueryClient();
+  const notes=useQuery({queryKey:key,queryFn:({signal})=>call<Note[]>(teacher?'teacher.notes':'student.notes',{group},signal)});
+  const refresh=()=>cache.invalidateQueries({queryKey:key});
+  if(!teacher&&!notes.error&&!notes.data?.length)return null;
+  return <section className="section notebook">
+    <div className="section-head"><h2>Конспекты к экзамену</h2>
+      {teacher&&<button className="btn secondary" onClick={()=>create(!creating)}><Plus size={17}/>{creating?'Свернуть':'Добавить конспект'}</button>}</div>
+    {creating&&<form className="editor" onSubmit={async e=>{
+      e.preventDefault();
+      const title=String(new FormData(e.currentTarget).get('title')).trim();
+      if(!title||busy)return;
+      setBusy(true);setError('');
+      try{
+        const doc=await call<Note>('teacher.noteCreate',{group,title});
+        select(doc);create(false);void refresh();
+      }catch(err){setError(message(err));}finally{setBusy(false);}
+    }}>
+      <label>Название конспекта<input name="title" placeholder="Например, Билет 1. Древняя Беларусь" required maxLength={100}/></label>
+      <button className="btn accent" disabled={busy}>Создать черновик</button>
+      {error&&<p role="alert">{error}</p>}
+    </form>}
+    {notes.error&&<button className="btn secondary" onClick={()=>void refresh()}>Загрузить конспекты ещё раз</button>}
+    {teacher&&!creating&&!notes.data?.length&&<p className="hint">Сканируйте листы камерой или добавьте PDF и фотографии. Черновики видны только вам.</p>}
+    <div className="list">{notes.data?.map(doc=><button key={doc.id} onClick={()=>select(doc)}>
+      <BookOpen size={19}/><strong>{doc.title}</strong><small>{teacher&&(doc.published?'В группе · ':'Черновик · ')}{doc.pages.length} стр.</small>
+    </button>)}</div>
+    {selected&&<Reader group={group} teacher={teacher} initial={selected} close={()=>{select(null);void refresh();}}/>}
+  </section>;
+}
+
+function Reader({group,teacher,initial,close}:Props&{initial:Note;close:()=>void}){
+  const {id:note,title}=initial;
+  const [pages,setPages]=useState(initial.pages);
+  const [index,show]=useState(0);
+  const [zoom,setZoom]=useState(false);
+  const [camera,scan]=useState(false);
+  const [busy,setBusy]=useState('');
+  const [error,setError]=useState('');
+  const [remove,setRemove]=useState<'page'|'note'|null>(null);
+  const dialog=useRef<HTMLDialogElement>(null);
+  const files=useRef<HTMLInputElement>(null);
+  const stopped=useRef(false);
+  const editable=teacher&&!initial.published;
+  const page=pages[index];
+  const image=useQuery({queryKey:['note-image',group,note,page,teacher],enabled:!!page&&!camera&&!busy,
+    gcTime:0,retry:false,queryFn:({signal})=>call<{image:string}>(teacher?'teacher.notePage':'student.notePage',{group,note,page},signal)});
+  useEffect(()=>{
+    const modal=dialog.current!;
+    stopped.current=false;
+    modal.showModal();
+    return ()=>{stopped.current=true;modal.close();};
+  },[]);
+  async function save(canvas:HTMLCanvasElement){
+    const id=crypto.randomUUID();
+    await call('teacher.noteAdd',{group,note,page:id,image:compress(canvas)});
+    setPages(previous=>[...previous,id]);
+    if(pages.length===119){scan(false);show(119);}
+  }
+  async function upload(batch:File[]){
+    if(!batch.length)return;
+    if(batch.length>120-pages.length){setError('Слишком много файлов. Свободных страниц — '+(120-pages.length)+'.');return;}
+    stopped.current=false;
+    setError('');setBusy('Читаем файлы…');
+    let added=0;
+    try{
+      for await(const canvas of readScans(batch,120-pages.length)){
+        if(stopped.current)break;
+        setBusy('Сохраняем страницу '+(pages.length+added+1)+'…');
+        await save(canvas);
+        show(pages.length+added++);
+        if(stopped.current)break;
+      }
+    }catch(err){
+      setError('Добавлено страниц за эту загрузку — '+added+'. '+(err instanceof DOMException?'Не удалось прочитать файл. Выберите JPEG, PNG или PDF.':message(err)));
+    }finally{setBusy('');}
+  }
+  async function update(action:string,move?:number){
+    setError('');setBusy('Сохраняем…');setRemove(null);
+    try{
+      await call(action,{group,note,page,move,published:!initial.published});
+      if(move===undefined){close();return;}
+      const next=pages.slice();
+      next.splice(index,1);
+      if(move)next.splice(index+move,0,page);
+      setPages(next);show(Math.max(0,Math.min(index+move,next.length-1)));
+    }catch(err){setError(message(err));}finally{setBusy('');}
+  }
+  const exit=()=>{if(!busy){if(camera)scan(false);else close();}};
+  return <dialog className="note-reader" aria-label={title} ref={dialog} onCancel={e=>{e.preventDefault();exit();}}>
+    <header><div><small>{initial.published?'Конспект группы':'Черновик · сохраняется автоматически'}</small><h2>{title}</h2></div>
+      {!camera&&<button className="circle" aria-label="Закрыть конспект" disabled={!!busy} onClick={exit}><X/></button>}</header>
+    {camera&&pages.length<120?<ScanCamera count={pages.length} save={save} close={()=>{scan(false);show(Math.max(0,pages.length-1));}}/>:<>
+      {busy&&<div role="status">{busy} {busy.startsWith('Сохраняем страницу')&&<button className="btn secondary" onClick={()=>{stopped.current=true;}}>Остановить</button>}</div>}
+      {error&&<p role="alert">{error}</p>}
+      {remove?<div className="editor">
+        <strong>{remove==='note'?'Удалить конспект со всеми страницами?':'Удалить страницу '+(index+1)+'?'}</strong>
+        <div className="actions"><button className="btn secondary" onClick={()=>setRemove(null)}>Отмена</button>
+          <button className="btn accent" onClick={()=>void (remove==='note'?update('teacher.noteDelete'):update('teacher.noteEdit',0))}>Да, удалить</button></div>
+      </div>:<fieldset disabled={!!busy}>
+        {editable&&pages.length<120&&<div className="actions">
+          <button className="btn accent" onClick={()=>{setError('');scan(true);}}><ScanLine size={19}/>Сканировать</button>
+          <button className="btn secondary" onClick={()=>files.current?.click()}><FileUp size={18}/>Фото или PDF</button>
+          <input ref={files} hidden type="file" multiple accept="image/*,application/pdf" aria-label="Файлы конспекта"
+            onChange={e=>{const batch=Array.from(e.target.files??[]);e.target.value='';void upload(batch);}}/>
+        </div>}
+        {pages.length===0?<p>Снимайте по одному листу или выберите несколько файлов. До 120 страниц в конспекте.</p>:<>
+          <div className="note-pager">
+            <button className="circle" disabled={!index} aria-label="Предыдущая страница" onClick={()=>show(index-1)}><ChevronLeft/></button>
+            <strong>{index+1} из {pages.length}</strong>
+            <button className="circle" disabled={index>=pages.length-1} aria-label="Следующая страница" onClick={()=>show(index+1)}><ChevronRight/></button>
+          </div>
+          <div className="note-paper" key={page}>
+            {image.error?<div><p role="alert">{message(image.error)}</p><button className="btn secondary" onClick={()=>void image.refetch()}>Повторить загрузку страницы</button></div>:
+              image.data?<button className={zoom?'magnify':''} aria-label={zoom?'Уменьшить страницу':'Увеличить страницу'} onClick={()=>setZoom(!zoom)}>
+                <img alt={'Страница '+(index+1)} src={'data:image/jpeg;base64,'+image.data.image}/>
+              </button>:<p>Загрузка…</p>}
+          </div>
+          {editable&&<div className="actions">
+            <button className="btn secondary small" disabled={!index} onClick={()=>void update('teacher.noteEdit',-1)}>← Раньше</button>
+            <button className="btn secondary small" disabled={index===pages.length-1} onClick={()=>void update('teacher.noteEdit',1)}>Позже →</button>
+            <button className="btn secondary small" onClick={()=>setRemove('page')}>Удалить страницу</button>
+          </div>}
+        </>}
+        {teacher&&<div className="actions">
+          <button className="btn accent" disabled={!pages.length} onClick={()=>void update('teacher.notePublish')}>{editable?'Опубликовать для группы':'Вернуть в черновики'}</button>
+          <button className="btn secondary small" onClick={()=>setRemove('note')}>Удалить конспект</button>
+        </div>}
+      </fieldset>}
+    </>}
+  </dialog>;
+}

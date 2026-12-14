@@ -12,6 +12,8 @@ const answer = z.union([slug,z.array(slug).max(20),z.record(slug,slug)]);
 const attempt = { id: z.uuid() };
 const base = { preview: z.boolean().optional(), rolePreview:z.enum(['teacher','student']).optional() };
 const group={group:z.uuid()};
+const note={...base,...group,note:z.uuid()};
+const notePage={...note,page:z.uuid()};
 const telegramId=z.string().regex(/^[1-9][0-9]{0,15}$/);
 const offset=z.number().int().min(0).optional();
 
@@ -39,6 +41,15 @@ const schemas = {
   'admin.overview': z.object(base),
   'admin.people':z.object({...base,search:z.string().trim().max(120),offset}),
   'admin.teacher':z.object({...base,id:telegramId,enabled:z.boolean()}),
+  'teacher.notes':z.object({...base,...group}),
+  'student.notes':z.object({...base,...group}),
+  'teacher.notePage':z.object(notePage),
+  'student.notePage':z.object(notePage),
+  'teacher.noteCreate':z.object({...base,...group,title:z.string().trim().min(1).max(100)}),
+  'teacher.noteAdd':z.object({...notePage,image:z.string().max(360000).startsWith('/9j/').pipe(z.base64())}),
+  'teacher.noteEdit':z.object({...notePage,move:z.number().int().min(-1).max(1)}),
+  'teacher.notePublish':z.object({...note,published:z.boolean()}),
+  'teacher.noteDelete':z.object(note),
   'teacher.groups':z.object(base),
   'teacher.create':z.object({...base,grade:z.union([z.literal(10),z.literal(11)])}),
   'teacher.roster':z.object({...base,...group}),
