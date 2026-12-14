@@ -114,7 +114,7 @@ function Dashboard({books, session,start, busy}:{books:Book[];session?:Session;s
     {session&&books.some(b=>b.sections.some(s=>s.paragraphs.some(q=>q.count>0)))&&
       <div className="feature"><Shuffle/><div><strong>Случайный тест</strong><p>Десять вопросов из опубликованных тем.</p></div><button className="btn secondary" onClick={start} disabled={busy}>Начать<ArrowRight size={17}/></button></div>}
     {p.history.length>0&&<section className="section"><div className="section-head"><h2>Недавние тесты</h2></div>
-      <div className="list">{p.history.slice(0,4).map(x=><a href={'#/attempt/'+x.id} key={x.id}><span>{x.title}</span><b>{x.percent}%</b></a>)}</div></section>}
+      <div className="list">{p.history.slice(0,4).map(x=><a href={'#/attempt/'+x.id} key={x.id}><span>{x.title} · {questionCount(x.total)}</span><b>{x.percent}%</b></a>)}</div></section>}
   </>;
 }
 
@@ -131,11 +131,9 @@ function Library({books,book,progress,online,busy,start}:{books:Book[];book?:Boo
   </div>;
 }
 
-function Lesson({book,topic,session,busy,start}:{book:Book;topic:Paragraph;session?:Session;busy:boolean;start:(size:10|20,variant?:number)=>void}) {
+function Lesson({book,topic,session,busy,start}:{book:Book;topic:Paragraph;session?:Session;busy:boolean;start:(size:10|20)=>void}) {
   const history=session?.progress.history.filter(x=>x.targets.length===1&&x.targets[0]===topic.id) ?? [];
   const design=volumeDesign(book);
-  const shortVariants=Math.min(6,Math.floor(topic.count/10));
-  const longVariants=topic.count>=40?Math.min(6,Math.floor(topic.count/20)):0;
   const cannotStart=busy||!session||!!(session.active&&!session.canDiscard);
   return <><a className="subtle-link" href={'#/books/'+book.id}><ArrowLeft size={17}/> {book.grade} класс · Часть {book.part}</a>
     <header className={design ? 'lesson-header illustrated' : 'lesson-header'} data-tone={design?.tone}>
@@ -149,20 +147,17 @@ function Lesson({book,topic,session,busy,start}:{book:Book;topic:Paragraph;sessi
     <p className="intro lesson-count">{questionCount(topic.count)} в банке параграфа</p>
       {session?.active&&<div className="notice">У вас есть незавершённый тест. <a href={'#/attempt/'+session.active}>Продолжить <ArrowRight size={15}/></a></div>}
       {topic.count<10 ? <p className="notice">Тесты по параграфу ещё готовятся.</p> : <>
-        {shortVariants>=2&&<section className="section"><div className="section-head"><h2>Варианты теста</h2></div>
-          <div className="variant-grid">{Array.from({length:shortVariants},(_,index)=>index+1).map(n=><article key={n} className="variant">
-            <h3>Вариант {n}</h3>
-            <p>{n<=longVariants?'10 или 20 вопросов':'10 вопросов'}</p>
-            <div className="actions"><button className="btn accent" disabled={cannotStart} onClick={()=>start(10,n)}>{n<=longVariants?'10 вопросов':'Начать'}<ArrowRight size={16}/></button>
-              {n<=longVariants&&<button className="btn secondary" disabled={cannotStart} onClick={()=>start(20,n)}>20 вопросов</button>}</div>
-          </article>)}</div><p className="hint">Варианты одной длины содержат разные вопросы.</p></section>}
-        <section className="section"><div className="section-head"><h2>Случайная подборка</h2></div>
-          <div className="actions"><button className="btn secondary" disabled={cannotStart} onClick={()=>start(10)}><Shuffle size={17}/>10 вопросов</button>
-            <button className="btn secondary" disabled={cannotStart||topic.count<20} onClick={()=>start(20)}>20 вопросов</button></div>
-          {topic.count<20&&<p className="hint">Полный тест станет доступен, когда в банке будет 20 вопросов.</p>}</section>
+        <section className="section">
+          <h2>Тесты по параграфу</h2>
+          <p className="hint">Проходите сколько угодно тестов. При подборе отдаём предпочтение вопросам, которых не было в двух последних завершённых тестах.</p>
+          <div className="actions">
+            <button className="btn accent" disabled={cannotStart} onClick={()=>start(10)}>Короткий тест · 10 вопросов<ArrowRight size={16}/></button>
+            {topic.count>=20&&<button className="btn secondary" disabled={cannotStart} onClick={()=>start(20)}>Полный тест · 20 вопросов<ArrowRight size={16}/></button>}
+          </div>
+        </section>
       </>}
       {history.length>0&&<section className="section"><h2>Предыдущие результаты</h2><div className="list">
-        {history.map(x=><a href={'#/attempt/'+x.id} key={x.id}><span>{x.title}</span><b>{x.percent}%</b></a>)}</div></section>}
+        {history.map(x=><a href={'#/attempt/'+x.id} key={x.id}><span>{x.title} · {questionCount(x.total)}</span><b>{x.percent}%</b></a>)}</div></section>}
     {!session&&<p className="notice">Прохождение тестов доступно через Telegram после подключения бота.</p>}
   </>;
 }
@@ -331,7 +326,7 @@ export default function App() {
           <Suspense key={route} fallback={<Loading/>}>
             <div className="page-enter">
             {screen==='books'?(topic&&book?<Lesson book={book} topic={topic} session={active} busy={start.isPending}
-              start={(size,variant)=>requestStart({paragraphs:[topic.id],size,variant})}/>:books.isLoading?<Loading/>:
+              start={size=>requestStart({paragraphs:[topic.id],size})}/>:books.isLoading?<Loading/>:
               <Library books={catalog} book={book} progress={p} online={!!active} busy={start.isPending} start={requestStart}/>)
             :isQuiz?(active&&bookId?<Quiz attempt={attempt} onExit={()=>requestRoute(exitTarget.current)}/>:<p className="notice">Откройте тест через Telegram.</p>)
             :screen==='progress'?<ProgressView progress={p} session={active} busy={start.isPending} practice={()=>requestStart({mode:'practice'})}/>

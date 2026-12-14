@@ -96,19 +96,18 @@ function Roster({group}:{group:Group}){
 }
 
 export default function Teacher({preview}:{preview:boolean}){
-  const cache=useQueryClient(),[chosen,setChosen]=useState<number|null>(null);
+  const cache=useQueryClient(),[chosen,setChosen]=useState<number>(11);
   const groups=useQuery({queryKey:['classroom','groups'],
     queryFn:({signal})=>call<Group[]>('teacher.groups',{},signal)});
-  const create=useMutation({mutationFn:(grade:number)=>call('teacher.create',{grade}),
-    onSuccess:async(_,grade)=>{
+  const create=useMutation({mutationFn:()=>call('teacher.create',{grade:11}),
+    onSuccess:async()=>{
       await cache.invalidateQueries({queryKey:['classroom','groups']});
-      setChosen(grade);
+      setChosen(11);
     }});
   const group=groups.data?.find(item=>item.grade===chosen)??groups.data?.[0];
-  const availableGrades=[10,11].filter(grade=>!groups.data?.some(item=>item.grade===grade));
   return <>
     <h1 className="page-title">Кабинет учителя</h1>
-    <p className="intro">Пригласите учеников в группу и смотрите результаты их подготовки.</p>
+    <p className="intro">Пригласите одиннадцатиклассников и следите за их результатами по материалам 10-го и 11-го классов.</p>
     {preview&&<p className="notice">Режим учителя. Здесь отображаются группы, созданные с вашего аккаунта.</p>}
     {groups.isLoading&&<Loading/>}
     {groups.error&&<Notice error={groups.error}/>}
@@ -116,8 +115,8 @@ export default function Teacher({preview}:{preview:boolean}){
     {groups.data&&<div className="actions" aria-label="Группы подготовки">
       {groups.data.map(item=><button key={item.id} className={'btn '+(group?.id===item.id?'accent':'secondary')}
         aria-pressed={group?.id===item.id} onClick={()=>setChosen(item.grade)}><GraduationCap size={18}/>{item.grade} класс</button>)}
-      {availableGrades.map(grade=><button key={grade}
-        className="btn secondary" disabled={create.isPending} onClick={()=>create.mutate(grade)}><Plus size={16}/> Создать группу «{grade} класс»</button>)}
+      {!groups.data.some(item=>item.grade===11)&&<button
+        className="btn secondary" disabled={create.isPending} onClick={()=>create.mutate()}><Plus size={16}/> Создать группу «11 класс»</button>}
     </div>}
     {group&&<Roster key={group.id} group={group}/>}
   </>;

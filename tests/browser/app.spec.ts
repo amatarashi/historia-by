@@ -121,8 +121,8 @@ test('guest catalog fits a small mobile viewport and the theme switch works',asy
   await shoot(page,'02-library-light');
   await page.getByRole('link',{name:/Происхождение человека/}).click();
   await expect(page.getByText('60 вопросов в банке параграфа')).toBeVisible();
-  await expect(page.getByRole('heading',{name:'Вариант 6',exact:true})).toBeVisible();
-  await shoot(page,'03-variants');
+  await expect(page.getByRole('heading',{name:'Тесты по параграфу',exact:true})).toBeVisible();
+  await shoot(page,'03-tests');
   await page.getByRole('navigation',{name:'Основная навигация'}).getByText('Профиль').click();
   await expect(page.getByRole('heading',{name:'Оформление'})).toBeVisible();
   await shoot(page,'07-profile-light');
@@ -196,14 +196,12 @@ test('a stalled request times out and can be retried',async({page})=>{
   await page.getByRole('button',{name:'Повторить',exact:true}).click();
   await expect(page.locator('.book')).toHaveCount(4);
 });
-test('numbered tests resume after reload and recover after interrupted submission',async({page})=>{
+test('paragraph tests resume after reload and recover after interrupted submission',async({page})=>{
   await telegram(page,501);
   await page.goto('/#/books/10-1/10-1-1');
-  const first=page.locator('article').filter({has:page.getByRole('heading',{name:'Вариант 1',exact:true})});
-  const second=page.locator('article').filter({has:page.getByRole('heading',{name:'Вариант 2',exact:true})});
-  await expect(first.getByRole('button',{name:'10 вопросов'})).toBeVisible();
-  await expect(second.getByRole('button',{name:'20 вопросов'})).toBeVisible();
-  await first.getByRole('button',{name:'10 вопросов'}).click();
+  await expect(page.getByRole('heading',{name:/Вариант/})).toHaveCount(0);
+  await expect(page.getByRole('button',{name:/Полный тест/})).toBeVisible();
+  await page.getByRole('button',{name:/Короткий тест/}).click();
   await expect(page.getByText('Вопрос 1 из 10')).toBeVisible();
   await page.evaluate(()=>{
     window.Telegram!.WebApp.HapticFeedback!.impactOccurred=()=>{throw new Error('Unsupported feedback');};
@@ -251,7 +249,7 @@ test('numbered tests resume after reload and recover after interrupted submissio
     await page.setViewportSize({width:390,height:844});
   }
   await page.goto('/#/books/10-1/10-1-1');
-  await second.getByRole('button',{name:'20 вопросов'}).click();
+  await page.getByRole('button',{name:/Полный тест/}).click();
   for(let i=1;i<=20;i++) {
     await expect(page.getByText('Вопрос '+i+' из 20',{exact:true})).toBeVisible();
     await page.getByRole('radio',{name:i<=5?'Вариант B':'Вариант A'}).check();
@@ -261,7 +259,7 @@ test('numbered tests resume after reload and recover after interrupted submissio
   await page.getByRole('link',{name:'Прогресс',exact:true}).click();
   const timeline=page.getByRole('group',{name:'Динамика результатов'});
   await expect(timeline.getByRole('button')).toHaveCount(2);
-  await timeline.getByRole('button',{name:/Вариант 1, 100%/}).click();
+  await timeline.getByRole('button',{name:/, 100%/}).click();
   await expect(page.locator('.journal-attempt-score')).toHaveText('100%');
   await page.setViewportSize({width:320,height:740});
   expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(320);
@@ -312,9 +310,8 @@ test('unfinished tests require confirmation and can be cancelled or replaced',as
   const uid=556;
   await telegram(page,uid);
   await page.goto('/#/books/10-1/10-1-1');
-  const variant=(number:number)=>page.locator('.variant').filter({has:page.getByRole('heading',{name:'Вариант '+number,exact:true})})
-    .getByRole('button',{name:/Начать|10 вопросов/});
-  await variant(1).click();
+  const shortTest=page.getByRole('button',{name:/Короткий тест/});
+  await shortTest.click();
   await expect(page.getByText('Вопрос 1 из 10')).toBeVisible();
   await expect(page.locator('html')).toHaveAttribute('data-close-confirmation','true');
   const first=(await server.api(uid,'bootstrap')).active;
@@ -334,7 +331,7 @@ test('unfinished tests require confirmation and can be cancelled or replaced',as
   const abandoned=await server.api(uid,'start',{paragraphs:['10-1-1'],size:10,mode:'test',variant:1});
   await page.reload();
   await expect(page.getByText('У вас есть незавершённый тест.')).toBeVisible();
-  await variant(2).click();
+  await shortTest.click();
   const replacement=page.getByRole('dialog',{name:'Начать другой тест?'});
   await replacement.getByRole('button',{name:'Да'}).click();
   await expect(page.getByText('Вопрос 1 из 10')).toBeVisible();
@@ -351,7 +348,7 @@ test('the previous server can leave a test safely while keeping its answers',asy
   const uid=557;
   await telegram(page,uid,false,true);
   await page.goto('/#/books/10-1/10-1-1');
-  await page.locator('.variant').first().getByRole('button',{name:'10 вопросов'}).click();
+  await page.getByRole('button',{name:/Короткий тест/}).click();
   await expect(page.getByText('Вопрос 1 из 10')).toBeVisible();
   const id=(await server.api(uid,'bootstrap')).active;
   await page.getByRole('button',{name:'Выйти из теста'}).click();

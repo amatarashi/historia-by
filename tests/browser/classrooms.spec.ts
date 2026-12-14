@@ -47,7 +47,8 @@ test('developer grants the teacher role and the teacher receives an invited lear
     await expect(page.getByText('Марина Сергеевна · Учитель',{exact:true})).toBeVisible();
     await page.getByRole('button',{name:'Вид учителя'}).click();
     await expect(page.getByRole('heading',{name:'Кабинет учителя'})).toBeVisible();
-    await page.getByRole('button',{name:'Создать группу «10 класс»'}).click();
+    await expect(page.getByRole('button',{name:'Создать группу «10 класс»'})).toHaveCount(0);
+    await page.getByRole('button',{name:'Создать группу «11 класс»'}).click();
     const developerLink=page.getByRole('textbox',{name:'Ссылка для учеников'});
     await expect(developerLink).toBeVisible();
     await page.getByRole('link',{name:'Поделиться в Telegram'}).click();
@@ -81,10 +82,10 @@ test('developer grants the teacher role and the teacher receives an invited lear
     await teacherPage.getByRole('button',{name:'Обновить результаты'}).click();
     await teacherPage.getByRole('button',{name:'Анна Ученица · Пройдено тестов: 0'}).click();
     await expect(teacherPage.getByText('Завершённых тестов пока нет.')).toBeVisible();
-    await teacherPage.getByRole('button',{name:'Создать группу «10 класс»'}).click();
-    await expect(teacherPage.getByRole('button',{name:'10 класс',exact:true})).toHaveAttribute('aria-pressed','true');
-    await expect(link).not.toHaveValue(sharedLink);
-    await teacherPage.getByRole('button',{name:'11 класс',exact:true}).click();
+    await teacherPage.reload();
+    await expect(link).toHaveValue(sharedLink);
+    await expect(teacherPage.getByRole('button',{name:/Создать группу/})).toHaveCount(0);
+    await expect(teacherPage.getByRole('button',{name:/Анна Ученица/})).toBeVisible();
     await teacherPage.getByRole('button',{name:'Заменить ссылку'}).click();
     await expect(link).not.toHaveValue(sharedLink);
     await studentPage.goto('/#/join/'+invite.slice(6));
