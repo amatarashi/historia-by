@@ -5,6 +5,12 @@ import { type Answer, type Attempt, type Question, type Review, call, telegram }
 import { Notice, Loading } from './App';
 import { ExternalLink, telegramShareHref } from './ExternalLink';
 
+function sourcePages(pages:number[]) {
+  return pages.length>2 && pages.every((page,index)=>page===pages[0]+index)
+    ? pages[0]+'–'+pages[pages.length-1]
+    : pages.join(', ');
+}
+
 function answerLabel(q:Review,value:Answer) {
   const label=(id:string)=>q.options.find(o=>o.id===id)?.label ?? id;
   return Array.isArray(value)?value.map(label).join(q.kind==='order'?' → ':', '):
@@ -57,7 +63,7 @@ function Results({attempt}:{attempt:Extract<Attempt,{done:true}>}) {
       {[...r.review].sort((a,b)=>Number(a.accurate)-Number(b.accurate)).map(q=><details key={q.position}>
         <summary>{q.accurate?<Check className="correct-icon" size={19}/>:<X className="incorrect-icon" size={19}/>}<span>{q.position}. {q.prompt}</span></summary>
         <div><p>Ваш ответ: {answerLabel(q,q.answer)}</p><p><b>Верный ответ:</b> {answerLabel(q,q.correct)}</p><p>{q.explanation}</p>
-          <small>{q.book} · § {q.paragraph} · с. {q.pages.join(', ')}</small></div>
+          <small>{q.book} · § {q.paragraph} · с. {sourcePages(q.pages)}</small></div>
       </details>)}</div></section>
   </>;
 }
