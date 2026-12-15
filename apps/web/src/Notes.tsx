@@ -55,6 +55,7 @@ function Reader({group,teacher,initial,close}:Props&{initial:Note;close:()=>void
   const text=useTranscripts(group,note,initial.unread??[]);
   const missing=text.unread.filter(id=>pages.includes(id));
   const [zoom,setZoom]=useState(false);
+  const [reading,read]=useState(initial.published);
   const [camera,scan]=useState(false);
   const [busy,setBusy]=useState('');
   const [error,setError]=useState('');
@@ -64,7 +65,7 @@ function Reader({group,teacher,initial,close}:Props&{initial:Note;close:()=>void
   const stopped=useRef(false);
   const editable=teacher&&!initial.published;
   const page=pages[index];
-  const image=useQuery({queryKey:['note-image',group,note,page,teacher],enabled:!!page&&!camera&&!busy,
+  const image=useQuery({queryKey:['note-image',group,note,page,teacher],enabled:!!page&&!camera&&!busy&&!reading,
     gcTime:0,retry:false,queryFn:({signal})=>call<ScanPage>(teacher?'teacher.notePage':'student.notePage',{group,note,page},signal)});
   useEffect(()=>{
     const modal=dialog.current!;
@@ -72,7 +73,7 @@ function Reader({group,teacher,initial,close}:Props&{initial:Note;close:()=>void
     modal.showModal();
     return ()=>{stopped.current=true;modal.close();};
   },[]);
-  useEffect(()=>{if(dialog.current&&!camera&&!busy)dialog.current.scrollTop=0;},[page,camera]);
+  useEffect(()=>{if(dialog.current&&!camera&&!busy)dialog.current.scrollTop=0;},[page,camera,reading]);
   async function save(canvas:HTMLCanvasElement,embedded?:string){
     const id=crypto.randomUUID();
     const jpeg=compress(canvas);
@@ -81,7 +82,7 @@ function Reader({group,teacher,initial,close}:Props&{initial:Note;close:()=>void
     await call('teacher.noteAdd',{group,note,page:id,image:jpeg,text:inline?extracted:undefined});
     if(!inline)text.enqueue([{page:id,image:jpeg,text:extracted}]);
     setPages(previous=>[...previous,id]);
-    if(pages.length===119){scan(false);show(119);}
+    if(pages.length===119){scan(false);show(119);read(true);}
   }
   async function upload(batch:File[]){
     if(!batch.length)return;
@@ -123,7 +124,7 @@ function Reader({group,teacher,initial,close}:Props&{initial:Note;close:()=>void
       {!camera&&<button className="circle" aria-label="Закрыть конспект" disabled={!!busy} onClick={exit}><X/></button>}</header>
     {text.pending>0&&<p className="hint" aria-live="polite">Распознаём текст · осталось страниц {text.pending}</p>}
     {text.warning&&<p role="alert">{text.warning}</p>}
-    {camera&&pages.length<120?<ScanCamera count={pages.length} save={save} close={()=>{scan(false);show(Math.max(0,pages.length-1));}}/>:<>
+    {camera&&pages.length<120?<ScanCamera recognize={text.recognize} count={pages.length} save={save} close={()=>{scan(false);show(Math.max(0,pages.length-1));read(pages.length>0);}}/>:<>
       {busy&&<div role="status">{busy} {busy.startsWith('Сохраняем страницу')&&<button className="btn secondary" onClick={()=>{stopped.current=true;}}>Остановить</button>}</div>}
       {error&&<p role="alert">{error}</p>}
       {draft!==null?<div className="editor">
@@ -140,12 +141,20 @@ function Reader({group,teacher,initial,close}:Props&{initial:Note;close:()=>void
           <button className="btn accent" onClick={()=>void (remove==='note'?update('teacher.noteDelete'):update('teacher.noteEdit',0))}>Да, удалить</button></div>
       </div>:<fieldset disabled={!!busy}>
         {editable&&pages.length<120&&<div className="actions">
-          <button className="btn accent" onClick={()=>{setError('');scan(true);}}><ScanLine size={19}/>Сканировать</button>
+          <button className="btn accent" disabled={!!text.pending} onClick={()=>{setError('');scan(true);}}><ScanLine size={19}/>Сканировать</button>
           <button className="btn secondary" onClick={()=>files.current?.click()}><FileUp size={18}/>Фото или PDF</button>
           <input ref={files} hidden type="file" multiple accept="image/*,application/pdf" aria-label="Файлы конспекта"
             onChange={e=>{const batch=Array.from(e.target.files??[]);e.target.value='';void upload(batch);}}/>
         </div>}
         {pages.length===0?<p>Снимайте по одному листу или выберите несколько файлов. До 120 страниц в конспекте.</p>:<>
+          <div className="actions note-mode">
+            <button className={'btn '+(reading?'accent':'secondary')} aria-pressed={reading} disabled={!!text.pending} onClick={()=>read(true)}>Весь конспект</button>
+            <button className={'btn '+(!reading?'accent':'secondary')} aria-pressed={!reading} onClick={()=>read(false)}>По страницам</button>
+          </div>
+          {reading&&!text.pending&&!busy?<FullNote group={group} teacher={teacher} note={note} open={id=>{
+            const position=pages.indexOf(id);
+            if(position>=0){show(position);read(false);}
+          }}/>:<>
           <div className="note-pager">
             <button className="circle" disabled={!index} aria-label="Предыдущая страница" onClick={()=>show(index-1)}><ChevronLeft/></button>
             <strong>{index+1} из {pages.length}</strong>
@@ -172,6 +181,7 @@ function Reader({group,teacher,initial,close}:Props&{initial:Note;close:()=>void
             <button className="btn secondary small" disabled={index===pages.length-1} onClick={()=>void update('teacher.noteEdit',1)}>Позже →</button>
             <button className="btn secondary small" disabled={!!text.pending} onClick={()=>setRemove('page')}>Удалить страницу</button>
           </div>}
+          </>}
         </>}
         {teacher&&<div className="actions">
           <button className="btn accent" disabled={!pages.length||!!text.pending} onClick={()=>void update('teacher.notePublish')}>{editable?'Опубликовать для группы':'Вернуть в черновики'}</button>
@@ -180,4 +190,17 @@ function Reader({group,teacher,initial,close}:Props&{initial:Note;close:()=>void
       </fieldset>}
     </>}
   </dialog>;
+}
+
+function FullNote({group,teacher,note,open}:Props&{note:string;open:(id:string)=>void}){
+  const content=useQuery({queryKey:['note-read',group,note,teacher],gcTime:0,staleTime:0,
+    queryFn:({signal})=>call<{id:string;text:string|null}[]>(teacher?'teacher.noteRead':'student.noteRead',{group,note},signal)});
+  if(content.error)return <button className="btn secondary" onClick={()=>void content.refetch()}>Загрузить текст ещё раз</button>;
+  if(!content.data)return <p>Открываем конспект…</p>;
+  return <article className="full-note transcript">
+    {content.data.map(({id,text},i)=><section key={id}>
+      <button className="subtle-link" onClick={()=>open(id)}>Страница {i+1} · Оригинал{teacher?' и текст':''}</button>
+      <p>{text||'Нет распознанного текста. Откройте оригинал страницы.'}</p>
+    </section>)}
+  </article>;
 }

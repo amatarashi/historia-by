@@ -50,7 +50,7 @@ Deno.serve(async (request) => {
     const parsed = parseAction(body.action,body.input ?? {});
     if (!parsed?.success) return send({error:'invalid',issues:parsed?.error.issues.map(x=>x.path.join('.'))},400);
     const usesClassInvite=body.action==='bootstrap'||body.action==='student.invite'||body.action==='student.join'||
-      body.action==='student.notes'||body.action==='student.notePage';
+      body.action==='student.notes'||body.action==='student.notePage'||body.action==='student.noteRead';
     const result = await fetch(backend+'/rest/v1/rpc/historia_api',{
       method:'POST',headers:{apikey:key,Authorization:'Bearer '+key,'Content-Type':'application/json'},
       body:JSON.stringify({uid:user.id,owner_access:String(user.id)===developerId,action:body.action,

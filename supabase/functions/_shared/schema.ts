@@ -44,6 +44,8 @@ const schemas = {
   'admin.teacher':z.object({...base,id:telegramId,enabled:z.boolean()}),
   'teacher.notes':z.object({...base,...group}),
   'student.notes':z.object({...base,...group}),
+  'teacher.noteRead':z.object(note),
+  'student.noteRead':z.object(note),
   'teacher.notePage':z.object(notePage),
   'student.notePage':z.object(notePage),
   'teacher.noteCreate':z.object({...base,...group,title:z.string().trim().min(1).max(100)}),

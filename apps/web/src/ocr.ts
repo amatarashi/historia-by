@@ -1,4 +1,5 @@
-import {createWorker,OEM,PSM} from 'tesseract.js';
+import {printedCopy} from './scan';
+import {createWorker,OEM,PSM,type Worker} from 'tesseract.js';
 
 export async function makeReader(){
   const root=new URL('./ocr/',document.baseURI).href;
@@ -8,4 +9,27 @@ export async function makeReader(){
   });
   await worker.setParameters({tessedit_pageseg_mode:PSM.AUTO});
   return worker;
+}
+
+export async function readPrintedPage(reader:Worker,frame:HTMLCanvasElement){
+  const copy=printedCopy(frame);
+  let best=(await reader.recognize(copy,{rotateAuto:true})).data;
+  copy.width=0;
+  // A standalone soft or hard sign is unlikely in ordinary Russian or Belarusian prose.
+  const suspect=(s:string)=>/(?:^|\s)[ьъ](?=\s|$)/iu.test(s);
+  if(best.confidence<85||best.text.trim().length<80||suspect(best.text)){
+    await reader.setParameters({tessedit_pageseg_mode:PSM.SPARSE_TEXT});
+    try{
+      const scale=Math.min(1.6,2400/Math.max(frame.width,frame.height));
+      const alternate=document.createElement('canvas');
+      alternate.width=Math.round(frame.width*scale);
+      alternate.height=Math.round(frame.height*scale);
+      alternate.getContext('2d')!.drawImage(frame,0,0,alternate.width,alternate.height);
+      const other=(await reader.recognize(alternate,{rotateAuto:true})).data;
+      alternate.width=0;
+      const score=(r:typeof best)=>(r.confidence-(suspect(r.text)?25:0))*Math.sqrt(r.text.trim().length);
+      if(score(other)>score(best))best=other;
+    }finally{await reader.setParameters({tessedit_pageseg_mode:PSM.AUTO});}
+  }
+  return {text:best.text.replace(/\u0000/g,'').trim(),confidence:best.confidence};
 }

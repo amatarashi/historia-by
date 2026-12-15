@@ -1,14 +1,21 @@
 import {useEffect,useRef,useState} from 'react';
 import {Camera,Check} from 'lucide-react';
-import {PageDetector,scanFrame} from './scan';
+import {PageDetector,bestFrame,samePrint} from './scan';
 
-export default function ScanCamera({save,close,count}:{save:(page:HTMLCanvasElement)=>Promise<void>;close:()=>void;count:number}){
+type Props={
+  recognize:(frame:HTMLCanvasElement)=>Promise<{text:string;confidence:number}>;
+  save:(page:HTMLCanvasElement,text?:string)=>Promise<void>;
+  close:()=>void;
+  count:number;
+};
+export default function ScanCamera({save,close,count,recognize}:Props){
   const video=useRef<HTMLVideoElement>(null);
   const [status,setStatus]=useState('Запрашиваем доступ к камере…');
   const [ready,setReady]=useState(false);
   const [saving,setSaving]=useState(false);
   const [auto,setAuto]=useState(true);
-  const capture=useRef<()=>void>(()=>{});
+  const [preview,setPreview]=useState('');
+  const capture=useRef<(manual?:boolean)=>void>(()=>{});
   const settings=useRef({auto,save});
   settings.current={auto,save};
   useEffect(()=>{
@@ -17,6 +24,7 @@ export default function ScanCamera({save,close,count}:{save:(page:HTMLCanvasElem
     sample.width=96;sample.height=128;
     const ctx=sample.getContext('2d',{willReadFrequently:true})!;
     const detector=new PageDetector();
+    let previousText='';
     let stream:MediaStream|undefined,timer:number|undefined,disposed=false,busy=false;
     const stop=()=>{
       disposed=true;
@@ -28,13 +36,40 @@ export default function ScanCamera({save,close,count}:{save:(page:HTMLCanvasElem
     const pause=()=>{
       if(document.hidden){stop();setStatus('Камера остановлена. Вернитесь в конспект и откройте её снова.');}
     };
-    capture.current=async()=>{
+    capture.current=async(manual=false)=>{
       if(busy||disposed||!view.videoWidth)return;
-      busy=true;setSaving(true);setStatus('Сохраняем страницу…');
+      busy=true;setSaving(true);setStatus('Выбираю самый чёткий кадр…');
       detector.mark();
       try{
-        await settings.current.save(scanFrame(view,view.videoWidth,view.videoHeight));
-        if(!disposed){setStatus('Сохранено. Переверните страницу.');navigator.vibrate?.(50);}
+        const {frame,score}=await bestFrame(view);
+        if(disposed)return;
+        if(!frame||(!manual&&score<21)){
+          detector.retry();
+          setStatus('Лист размыт. Задержите его ещё на секунду.');
+          return;
+        }
+        setStatus('Читаю текст листа…');
+        const result=await recognize(frame);
+        if(disposed)return;
+        if(!manual){
+          if(!/[а-яёіўa-z]{2}/i.test(result.text)||result.confidence<42){
+            setStatus('Текст неразборчив. Поднесите лист ближе и проверьте освещение.');
+            detector.retry();
+            return;
+          }
+          if(samePrint(previousText,result.text)){
+            setStatus('Этот лист уже сохранён. Покажите следующий.');
+            return;
+          }
+        }
+        setStatus('Добавляю страницу в конспект…');
+        await settings.current.save(frame,result.text||undefined);
+        previousText=result.text;
+        if(!disposed){
+          setPreview(result.text.slice(0,160));
+          setStatus(result.confidence<78?'Сохранено. Проверьте текст в черновике.':'Сохранено. Покажите следующий лист.');
+          navigator.vibrate?.(50);
+        }
       }catch(error){
         if(!disposed){
           setAuto(false);
@@ -46,7 +81,7 @@ export default function ScanCamera({save,close,count}:{save:(page:HTMLCanvasElem
     };
     async function start(){
       try{
-        stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:2560},height:{ideal:1920}},audio:false});
+        stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:3200},height:{ideal:2400}},audio:false});
         if(disposed){stream.getTracks().forEach(track=>track.stop());return;}
         view.srcObject=stream;
         await view.play();
@@ -55,8 +90,8 @@ export default function ScanCamera({save,close,count}:{save:(page:HTMLCanvasElem
         timer=window.setInterval(()=>{
           if(busy||view.readyState<2)return;
           const w=view.videoWidth,h=view.videoHeight;
-          ctx.drawImage(view,w*.1,h*.1,w*.8,h*.8,0,0,sample.width,sample.height);
-          if(detector.sample(ctx.getImageData(0,0,sample.width,sample.height).data)&&settings.current.auto)capture.current();
+          ctx.drawImage(view,w*.04,h*.04,w*.92,h*.92,0,0,sample.width,sample.height);
+          if(detector.sample(ctx.getImageData(0,0,sample.width,sample.height).data,sample.width)&&settings.current.auto)capture.current();
         },240);
       }catch{
         if(disposed)return;
@@ -69,12 +104,13 @@ export default function ScanCamera({save,close,count}:{save:(page:HTMLCanvasElem
     return ()=>{document.removeEventListener('visibilitychange',pause);stop();};
   },[]);
   return <div className="scan-camera">
-    <p>Положите лист на стол и держите телефон прямо над ним. Все края должны быть в кадре. Дождитесь сохранения перед перелистыванием.</p>
+    <p>Покажите весь лист крупно и ровно. Лёгкое движение допустимо. Перелистывайте после сообщения о сохранении.</p>
     <video muted playsInline ref={video} aria-label="Предпросмотр камеры"/>
     <strong role="status">{status} · Страниц {count}</strong>
+    {preview&&<small className="scan-preview">{preview}</small>}
     <label><input type="checkbox" checked={auto} onChange={e=>setAuto(e.target.checked)}/> Автосъёмка после остановки</label>
     <div className="actions">
-      <button className="btn accent" disabled={!ready||saving} onClick={()=>capture.current()}><Camera size={18}/>Снять вручную</button>
+      <button className="btn accent" disabled={!ready||saving} onClick={()=>capture.current(true)}><Camera size={18}/>Снять вручную</button>
       <button className="btn secondary" disabled={saving} onClick={close}><Check size={18}/>К конспекту</button>
     </div>
   </div>;

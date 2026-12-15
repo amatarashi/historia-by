@@ -4,14 +4,18 @@ import {PageDetector} from '../apps/web/src/scan';
 
 it('requires a stable, changed page before each automatic capture',()=>{
   const detector=new PageDetector();
-  const frame=(pattern:number)=>new Uint8ClampedArray(Array.from({length:400},(_,i)=>i%8===pattern?10:230));
-  for(let i=0;i<8;i++)expect(detector.sample(frame(9))).toBe(false);
-  for(let i=0;i<5;i++)expect(detector.sample(frame(1))).toBe(false);
-  expect(detector.sample(frame(1))).toBe(true);
+  const frame=(pattern:number,shift=0)=>new Uint8ClampedArray(Array.from({length:64*64*4},(_,i)=>{
+    const x=(i>>2)%64-shift,y=i>>8;
+    const ink=pattern===1?x%9===0:pattern===5?y%8===0:false;
+    return ink?10:230;
+  }));
+  for(let i=0;i<8;i++)expect(detector.sample(frame(9),64)).toBe(false);
+  for(let i=0;i<5;i++)expect(detector.sample(frame(1),64)).toBe(false);
+  expect(detector.sample(frame(1),64)).toBe(true);
   detector.mark();
-  for(let i=0;i<8;i++)expect(detector.sample(frame(1))).toBe(false);
-  for(let i=0;i<5;i++)expect(detector.sample(frame(5))).toBe(false);
-  expect(detector.sample(frame(5))).toBe(true);
+  for(let i=0;i<8;i++)expect(detector.sample(frame(1,i%3),64)).toBe(false);
+  for(let i=0;i<5;i++)expect(detector.sample(frame(5),64)).toBe(false);
+  expect(detector.sample(frame(5),64)).toBe(true);
 });
 
 it('limits draft access to the owner, orders pages, and revokes group access',async()=>{
@@ -33,18 +37,24 @@ it('limits draft access to the owner, orders pages, and revokes group access',as
     expect(await api(student,'teacher.notePage',body)).toEqual({error:'forbidden'});
     expect(await api(student,'student.notePage',body)).toEqual({error:'not_found'});
     expect(await api(student,'student.notes',{group})).toEqual([]);
+    expect(await api(student,'student.noteRead',{group,note})).toEqual({error:'not_found'});
+    expect(await api(other,'teacher.noteRead',{group,note})).toEqual({error:'not_found'});
     const text='Беларусь. Мінск і Полацк';
     expect(await api(other,'teacher.noteText',{...body,text})).toEqual({error:'not_found'});
     expect(await api(teacher,'teacher.noteText',{...body,text})).toEqual({ok:true});
     expect(await api(teacher,'teacher.noteText',{...body,text:'duplicate'})).toEqual({error:'not_found'});
     expect(await api(teacher,'teacher.notes',{group})).toMatchObject([{unread:[second]}]);
     await api(teacher,'teacher.noteEdit',{...body,move:1});
+    const all=[{id:second,text:null},{id:first,text}];
+    expect(await api(teacher,'teacher.noteRead',{group,note})).toEqual(all);
     await api(teacher,'teacher.notePublish',{group,note,published:true});
+    expect(await api(student,'student.noteRead',{group,note})).toEqual(all);
     expect(await api(teacher,'teacher.noteEdit',{...body,move:0})).toEqual({error:'forbidden'});
     expect(await api(student,'student.notes',{group})).toMatchObject([{pages:[second,first]}]);
     expect(await api(student,'student.notePage',body)).toEqual({image,text});
     expect(await api(teacher,'teacher.noteText',{...body,text:'edit',manual:true})).toEqual({error:'forbidden'});
     await api(student,'student.leave',{group});
+    expect(await api(student,'student.noteRead',{group,note})).toEqual({error:'not_found'});
     expect(await api(student,'student.notePage',body)).toEqual({error:'not_found'});
     await api(teacher,'teacher.notePublish',{group,note,published:false});
     await api(teacher,'teacher.noteEdit',{...body,move:0});

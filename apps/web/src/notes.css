@@ -32,3 +32,9 @@ body:has(.note-reader[open]) { overflow:hidden }
 .note-reader .editor textarea { font:inherit; line-height:1.6; min-width:0 }
 
 .note-reader .note-pager { position:sticky; top:0; z-index:1; background:var(--bg); padding-block:4px }
+
+.full-note { max-width:68ch; margin:auto; width:100%; min-width:0 }
+.full-note section+section { border-top:1px solid var(--line); padding-top:18px }
+.full-note p { font-size:1.04rem; margin:.6em 0 1.4em }
+.full-note button { border:0; background:none; padding:6px 0; color:var(--accent-ink) }
+.scan-preview { overflow-wrap:anywhere; max-height:4.7em; overflow:auto }

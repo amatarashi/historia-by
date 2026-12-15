@@ -1,7 +1,7 @@
 // Keep a page under the JSON API's 384 kB request limit, including base64 overhead.
 const longEdge=2200;
-export function scanFrame(source:CanvasImageSource,width:number,height:number) {
-  const scale=Math.min(1,longEdge/Math.max(width,height));
+export function scanFrame(source:CanvasImageSource,width:number,height:number,limit=longEdge) {
+  const scale=Math.min(1,limit/Math.max(width,height));
   const canvas=document.createElement('canvas');
   canvas.width=Math.round(width*scale);
   canvas.height=Math.round(height*scale);
@@ -59,10 +59,21 @@ export async function* readScans(files:File[],remaining:number){
   }
 }
 
-function distance(a:Float32Array,b:Float32Array){
-  let sum=0;
-  for(let i=0;i<a.length;i++)sum+=Math.abs(a[i]-b[i]);
-  return sum/a.length;
+// Translation search on a small preview, never on the full-resolution scan.
+function alignedDistance(a:Float32Array,b:Float32Array,width:number){
+  const height=a.length/width;
+  let best=Infinity;
+  for(let dy=-3;dy<=3;dy++)for(let dx=-3;dx<=3;dx++){
+    let sum=0;
+    const shift=dy*width+dx;
+    for(let y=3;y<height-3;y++){
+      const end=(y+1)*width-3;
+      for(let i=y*width+3;i<end;i++)sum+=Math.abs(a[i]-b[i+shift]);
+    }
+    best=Math.min(best,sum/((width-6)*(height-6)));
+    if(best===0)return 0;
+  }
+  return best;
 }
 
 // Compare the central print area, ignoring uniform brightness changes.
@@ -70,16 +81,96 @@ export class PageDetector {
   previous?:Float32Array;
   captured?:Float32Array;
   stable=0;
-  sample(pixels:Uint8ClampedArray){
+  sample(pixels:Uint8ClampedArray,width:number){
     const sample=new Float32Array(pixels.length/4);
     let sum=0;
     for(let i=0;i<sample.length;i++)sum+=sample[i]=pixels[i*4+1];
     for(let i=0;i<sample.length;i++)sample[i]-=sum/sample.length;
-    const steady=this.previous && distance(this.previous,sample)<3;
+    const variation=sample.reduce((s,x)=>s+Math.abs(x),0)/sample.length;
+    const tolerance=Math.max(3,variation*.62);
+    const steady=this.previous && alignedDistance(this.previous,sample,width)<tolerance;
     this.previous=sample;
-    const different=!this.captured||distance(this.captured,sample)>8;
-    this.stable=steady&&different&&sample.some(x=>x< -32)?this.stable+1:0;
+    const different=!this.captured||alignedDistance(this.captured,sample,width)>Math.max(4,tolerance*1.25);
+    let ink=0;
+    for(const value of sample)if(value< -32)ink++;
+    this.stable=steady&&different&&sum/sample.length>55&&ink>sample.length*.002?this.stable+1:0;
     return this.stable>=5;
   }
+  retry(){this.captured=undefined;this.stable=0;}
   mark(){this.captured=this.previous;this.stable=0;}
+}
+
+// Normalize local illumination for OCR only. Preserve the colour frame for review.
+export function printedCopy(frame:HTMLCanvasElement){
+  const {width:w,height:h}=frame;
+  const copy=document.createElement('canvas');
+  copy.width=w;copy.height=h;
+  const ctx=copy.getContext('2d',{willReadFrequently:true})!;
+  ctx.drawImage(frame,0,0);
+  const pixels=ctx.getImageData(0,0,w,h);
+  const data=pixels.data;
+  // Estimate the paper colour from the bright pixels in each tile. A single
+  // downsampled pixel could land on a letter and erase the text around it.
+  const tile=48;
+  const bins=new Uint32Array(256);
+  for(let y=0;y<h;y+=tile)for(let x=0;x<w;x+=tile){
+    const bottom=Math.min(h,y+tile),right=Math.min(w,x+tile);
+    bins.fill(0);
+    for(let row=y;row<bottom;row+=2){
+      for(let col=x;col<right;col+=2)bins[data[(row*w+col)*4+1]]++;
+    }
+    let background=255,needed=Math.ceil((right-x)*(bottom-y)*.05);
+    while(background>40&&(needed-=bins[background])>0)background--;
+    const factor=270/background;
+    for(let row=y;row<bottom;row++){
+      for(let i=4*(row*w+x);i<4*(row*w+right);i+=4){
+        const gray=(data[i]+2*data[i+1]+data[i+2])/4;
+        data[i]=data[i+1]=data[i+2]=gray*factor;
+      }
+    }
+  }
+  ctx.putImageData(pixels,0,0);
+  return copy;
+}
+
+export function samePrint(previous:string,current:string){
+  const clean=(s:string)=>s.toLowerCase().replace(/[^\p{L}\p{N}]/gu,'');
+  const a=clean(previous),b=clean(current);
+  return !!a&&a===b;
+}
+
+// The central crop avoids sharp desk or paper borders dominating the focus score.
+function sharpness(ctx:CanvasRenderingContext2D){
+  const {width:w,height:h}=ctx.canvas;
+  const {data,width}=ctx.getImageData(Math.floor(.15*w),Math.floor(.15*h),Math.floor(.7*w),Math.floor(.7*h));
+  const stride=width*4;
+  let edges=0,energy=0;
+  for(let y=stride;y<data.length-stride;y+=stride*2){
+    for(let i=y+5;i<y+stride-4;i+=8){
+      const lap=Math.abs(4*data[i]-data[i-4]-data[i+4]-data[i-stride]-data[i+stride]);
+      if(lap>10){edges++;energy+=Math.min(lap,255);}
+    }
+  }
+  return edges>40?energy/edges:0;
+}
+
+export async function bestFrame(view:HTMLVideoElement){
+  const preview=document.createElement('canvas');
+  const scale=Math.min(1,1200/Math.max(view.videoWidth,view.videoHeight));
+  preview.width=Math.round(view.videoWidth*scale);
+  preview.height=Math.round(view.videoHeight*scale);
+  const ctx=preview.getContext('2d',{willReadFrequently:true})!;
+  let frame:HTMLCanvasElement|undefined,score=-1;
+  for(let i=0;i<6;i++){
+    if(i)await new Promise(resolve=>window.setTimeout(resolve,65));
+    if(!view.videoWidth||view.readyState<2)break;
+    ctx.drawImage(view,0,0,preview.width,preview.height);
+    const focus=sharpness(ctx);
+    if(focus>score){
+      score=focus;
+      frame??=scanFrame(view,view.videoWidth,view.videoHeight,2800);
+      if(i)frame.getContext('2d')!.drawImage(view,0,0,frame.width,frame.height);
+    }
+  }
+  return {frame,score};
 }

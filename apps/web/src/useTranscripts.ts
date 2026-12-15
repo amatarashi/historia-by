@@ -22,6 +22,22 @@ export function useTranscripts(group:string,note:string,initial:string[]){
     if(!cache.getQueryData(key))void cache.invalidateQueries({queryKey:key});
   }
 
+  async function recognize(frame:HTMLCanvasElement){
+    const ocr=await import('./ocr');
+    worker.current??=ocr.makeReader();
+    let timer:number|undefined;
+    try{
+      const timeout=new Promise<never>((_,reject)=>{
+        timer=window.setTimeout(()=>reject(Error('timeout')),90000);
+      });
+      return await Promise.race([worker.current.then(w=>ocr.readPrintedPage(w,frame)),timeout]);
+    }catch{
+      void worker.current?.then(w=>w.terminate(),()=>{});
+      worker.current=null;
+      throw Error('Не удалось прочитать лист. Проверьте соединение и повторите сканирование.');
+    }finally{window.clearTimeout(timer);}
+  }
+
   function enqueue(jobs:Job[]){
     warn('');
     setQueue(list=>list.concat(jobs));
@@ -61,5 +77,5 @@ export function useTranscripts(group:string,note:string,initial:string[]){
     },fail);
     return ()=>{cancelled=true;window.clearTimeout(timer);};
   },[current,group,note]);
-  return {unread,enqueue,pending:queue.length,warning,store};
+  return {unread,recognize,enqueue,pending:queue.length,warning,store};
 }
