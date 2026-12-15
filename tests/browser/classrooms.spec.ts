@@ -114,9 +114,15 @@ test('developer grants the teacher role and the teacher receives an invited lear
           paint.fillStyle='white';paint.fillRect(300,600,360,140);
         }
         paint.restore();
+        if(!document.body.dataset.tilted||frame%3===0){
+          paint.fillStyle='#fff';paint.beginPath();paint.arc(310,150,76,0,Math.PI*2);paint.fill();
+        }
       },50);
     });
     await modal.getByText('Сканировать').click();
+    await expect(modal.getByRole('status')).toContainText('Возможен блик',{timeout:8000});
+    await expect(modal.getByRole('status')).toContainText('Страниц 0');
+    await teacherPage.evaluate(()=>{document.body.dataset.tilted='yes';});
     await expect(modal.getByRole('status')).toContainText('Страниц 1',{timeout:25000});
     await teacherPage.waitForTimeout(2400);
     await expect(modal.getByRole('status')).toContainText('Страниц 1');

@@ -139,14 +139,49 @@ export function samePrint(previous:string,current:string){
   return !!a&&a===b;
 }
 
+// A sleeve reflection clips the paper and breaks up strokes on the same row.
+// Look for bright runs beside ordinary paper and print, not just white pixels.
+export function glareArea({data,width,height}:Pick<ImageData,'data'|'width'|'height'>){
+  const step=Math.max(1,Math.floor(width/450));
+  const size=Math.floor(width/step);
+  const light=new Uint8Array(size);
+  const clipped=new Uint8Array(size);
+  const reach=Math.ceil(size*.15);
+  let area=0;
+  for(let y=Math.floor(height*.03);y<height*.97;y+=step){
+    for(let x=0;x<size;x++){
+      const i=4*(y*width+x*step);
+      const r=data[i],g=data[i+1],b=data[i+2];
+      light[x]=(r+2*g+b)/4;
+      clipped[x]=Number(light[x]>=249&&Math.min(r,g,b)>=235);
+    }
+    for(let x=0;x<size;){
+      if(!clipped[x]){x++;continue;}
+      const start=x;
+      while(x<size&&clipped[x])x++;
+      const span=x-start;
+      if(span<size*.04||span>size*.88)continue;
+      let paper=0,strokes=0,white=0;
+      const left=Math.max(0,start-reach),right=Math.min(size,x+reach);
+      for(let j=left;j<right;j++){
+        if(j>=start&&j<x)continue;
+        if(light[j]>=145&&light[j]<=242)paper++;
+        else if(light[j]<130&&j>left&&j!==x&&light[j-1]>=130)strokes++;
+        else if(clipped[j])white++;
+      }
+      const neighbors=right-left-span;
+      if(paper>neighbors*.32&&strokes>=3&&white<neighbors*.35)area+=span;
+    }
+  }
+  return area*step/(size*height);
+}
+
 // The central crop avoids sharp desk or paper borders dominating the focus score.
-function sharpness(ctx:CanvasRenderingContext2D){
-  const {width:w,height:h}=ctx.canvas;
-  const {data,width}=ctx.getImageData(Math.floor(.15*w),Math.floor(.15*h),Math.floor(.7*w),Math.floor(.7*h));
+function sharpness({data,width,height}:ImageData){
   const stride=width*4;
   let edges=0,energy=0;
-  for(let y=stride;y<data.length-stride;y+=stride*2){
-    for(let i=y+5;i<y+stride-4;i+=8){
+  for(let y=Math.floor(height*.15)*stride;y<data.length*.85;y+=stride*2){
+    for(let i=y+Math.floor(width*.15)*4+1;i<y+stride*.85;i+=8){
       const lap=Math.abs(4*data[i]-data[i-4]-data[i+4]-data[i-stride]-data[i+stride]);
       if(lap>10){edges++;energy+=Math.min(lap,255);}
     }
@@ -160,17 +195,23 @@ export async function bestFrame(view:HTMLVideoElement){
   preview.width=Math.round(view.videoWidth*scale);
   preview.height=Math.round(view.videoHeight*scale);
   const ctx=preview.getContext('2d',{willReadFrequently:true})!;
-  let frame:HTMLCanvasElement|undefined,score=-1;
+  let frame:HTMLCanvasElement|undefined,score=-1,glare=Infinity;
   for(let i=0;i<6;i++){
     if(i)await new Promise(resolve=>window.setTimeout(resolve,65));
     if(!view.videoWidth||view.readyState<2)break;
     ctx.drawImage(view,0,0,preview.width,preview.height);
-    const focus=sharpness(ctx);
-    if(focus>score){
+    const pixels=ctx.getImageData(0,0,preview.width,preview.height);
+    const focus=sharpness(pixels);
+    const reflection=glareArea(pixels);
+    // Prefer a usable, clear exposure over a sharper one with missing text.
+    const rank=(sharp:number,area:number)=>sharp<21?0:area>=.0007?1:2;
+    const quality=rank(focus,reflection),best=rank(score,glare);
+    if(quality>best||(quality===best&&focus-reflection*1000>score-glare*1000)){
+      glare=reflection;
       score=focus;
       frame??=scanFrame(view,view.videoWidth,view.videoHeight,2800);
       if(i)frame.getContext('2d')!.drawImage(view,0,0,frame.width,frame.height);
     }
   }
-  return {frame,score};
+  return {frame,score,glare:glare>=.0007};
 }

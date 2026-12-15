@@ -1,6 +1,31 @@
 import {expect,it} from 'vitest';
 import {database} from './db';
-import {PageDetector} from '../apps/web/src/scan';
+import {PageDetector,glareArea} from '../apps/web/src/scan';
+
+function sheet(paper:number,spotY=-100){
+  const width=400,height=520,data=new Uint8ClampedArray(width*height*4);
+  for(let y=0;y<height;y++)for(let x=0;x<width;x++){
+    const ink=y>=120&&y<140&&x%10<4&&x>30&&x<365;
+    const glare=(x-200)**2+(y-spotY)**2<45**2;
+    const value=glare?255:ink?32:paper;
+    const offset=4*(y*width+x);
+    data[offset]=data[offset+1]=data[offset+2]=value;data[offset+3]=255;
+  }
+  return {width,height,data};
+}
+
+it('detects local glare across printed lines without blocking white paper or a blank margin',()=>{
+  expect(glareArea(sheet(232,130))).toBeGreaterThan(.0007);
+  expect(glareArea(sheet(232,350))).toBe(0);
+  expect(glareArea(sheet(255))).toBe(0);
+  expect(glareArea(sheet(232))).toBe(0);
+  const illustration=sheet(232);
+  for(let y=230;y<330;y++)for(let x=80;x<320;x++){
+    const p=(y*illustration.width+x)*4;
+    illustration.data.fill(x>115&&x<285?255:80,p,p+3);
+  }
+  expect(glareArea(illustration)).toBe(0);
+});
 
 it('requires a stable, changed page before each automatic capture',()=>{
   const detector=new PageDetector();

@@ -15,6 +15,7 @@ export default function ScanCamera({save,close,count,recognize}:Props){
   const [ready,setReady]=useState(false);
   const [saving,setSaving]=useState(false);
   const [auto,setAuto]=useState(true);
+  const [glareWarning,setGlareWarning]=useState(false);
   const [preview,setPreview]=useState('');
   const capture=useRef<(manual?:boolean)=>void>(()=>{});
   const settings=useRef({auto,save});
@@ -25,7 +26,7 @@ export default function ScanCamera({save,close,count,recognize}:Props){
     sample.width=96;sample.height=128;
     const ctx=sample.getContext('2d',{willReadFrequently:true})!;
     const detector=new PageDetector();
-    let previousText='';
+    let previousText='',warned=false;
     let previousPictures:Uint8ClampedArray=new Uint8ClampedArray();
     let stream:MediaStream|undefined,timer:number|undefined,disposed=false,busy=false;
     const stop=()=>{
@@ -40,11 +41,18 @@ export default function ScanCamera({save,close,count,recognize}:Props){
     };
     capture.current=async(manual=false)=>{
       if(busy||disposed||!view.videoWidth)return;
-      busy=true;setSaving(true);setStatus('Выбираю самый чёткий кадр…');
+      busy=true;setSaving(true);if(!warned)setStatus('Выбираю самый чёткий кадр…');
       detector.mark();
       try{
-        const {frame,score}=await bestFrame(view);
+        const {frame,score,glare}=await bestFrame(view);
         if(disposed)return;
+        if(frame&&glare&&!(manual&&warned)){
+          detector.retry();
+          warned=true;setGlareWarning(true);
+          setStatus('Возможен блик на тексте. Слегка наклоните телефон или сдвиньте лист от лампы.');
+          return;
+        }
+        warned=false;setGlareWarning(false);
         if(!frame||(!manual&&score<21)){
           detector.retry();
           setStatus('Лист размыт. Задержите его ещё на секунду.');
@@ -110,11 +118,11 @@ export default function ScanCamera({save,close,count,recognize}:Props){
   return <div className="scan-camera">
     <p>Покажите весь лист крупно и ровно. Лёгкое движение допустимо. Перелистывайте после сообщения о сохранении.</p>
     <video muted playsInline ref={video} aria-label="Предпросмотр камеры"/>
-    <strong role="status">{status} · Страниц {count}</strong>
+    <strong role="status" className={glareWarning?'scan-warning':undefined}>{status} · Страниц {count}</strong>
     {preview&&<small className="scan-preview">{preview}</small>}
     <label><input type="checkbox" checked={auto} onChange={e=>setAuto(e.target.checked)}/> Автосъёмка после остановки</label>
     <div className="actions">
-      <button className="btn accent" disabled={!ready||saving} onClick={()=>capture.current(true)}><Camera size={18}/>Снять вручную</button>
+      <button className="btn accent" disabled={!ready||saving} onClick={()=>capture.current(true)}><Camera size={18}/> {glareWarning?'Снять с бликом':'Снять вручную'}</button>
       <button className="btn secondary" disabled={saving} onClick={close}><Check size={18}/>К конспекту</button>
     </div>
   </div>;

@@ -51,3 +51,5 @@ body:has(.note-reader[open]) { overflow:hidden }
 .figure-select b { background:#983315; color:white; padding:2px 6px }
 .figure-editor select { width:100%; min-width:0 }
 .figure-editor .editor { grid-template-columns:minmax(0,1fr) }
+
+.scan-camera .scan-warning { color:var(--error); border-inline-start:3px solid currentColor; padding-inline-start:10px }
