@@ -1,10 +1,11 @@
+import {findFigures,pictureSample,samePictures,withoutFigures,type Figure} from './figures';
 import {useEffect,useRef,useState} from 'react';
 import {Camera,Check} from 'lucide-react';
 import {PageDetector,bestFrame,samePrint} from './scan';
 
 type Props={
   recognize:(frame:HTMLCanvasElement)=>Promise<{text:string;confidence:number}>;
-  save:(page:HTMLCanvasElement,text?:string)=>Promise<void>;
+  save:(page:HTMLCanvasElement,text?:string,figures?:Figure[])=>Promise<void>;
   close:()=>void;
   count:number;
 };
@@ -25,6 +26,7 @@ export default function ScanCamera({save,close,count,recognize}:Props){
     const ctx=sample.getContext('2d',{willReadFrequently:true})!;
     const detector=new PageDetector();
     let previousText='';
+    let previousPictures:Uint8ClampedArray=new Uint8ClampedArray();
     let stream:MediaStream|undefined,timer:number|undefined,disposed=false,busy=false;
     const stop=()=>{
       disposed=true;
@@ -49,24 +51,26 @@ export default function ScanCamera({save,close,count,recognize}:Props){
           return;
         }
         setStatus('Читаю текст листа…');
-        const result=await recognize(frame);
+        const figures=findFigures(frame);
+        const pictures=pictureSample(frame,figures);
+        const result=await recognize(withoutFigures(frame,figures));
         if(disposed)return;
         if(!manual){
-          if(!/[а-яёіўa-z]{2}/i.test(result.text)||result.confidence<42){
+          if(!figures.length&&(!/[а-яёіўa-z]{2}/i.test(result.text)||result.confidence<42)){
             setStatus('Текст неразборчив. Поднесите лист ближе и проверьте освещение.');
             detector.retry();
             return;
           }
-          if(samePrint(previousText,result.text)){
+          if((samePrint(previousText,result.text)||(!result.text&&!previousText))&&samePictures(previousPictures,pictures)){
             setStatus('Этот лист уже сохранён. Покажите следующий.');
             return;
           }
         }
         setStatus('Добавляю страницу в конспект…');
-        await settings.current.save(frame,result.text||undefined);
-        previousText=result.text;
+        await settings.current.save(frame,result.text,figures);
+        previousText=result.text;previousPictures=pictures;
         if(!disposed){
-          setPreview(result.text.slice(0,160));
+          setPreview((figures.length?'Рисунков: '+figures.length+' · ':'')+result.text.slice(0,160));
           setStatus(result.confidence<78?'Сохранено. Проверьте текст в черновике.':'Сохранено. Покажите следующий лист.');
           navigator.vibrate?.(50);
         }

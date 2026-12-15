@@ -38,3 +38,16 @@ body:has(.note-reader[open]) { overflow:hidden }
 .full-note p { font-size:1.04rem; margin:.6em 0 1.4em }
 .full-note button { border:0; background:none; padding:6px 0; color:var(--accent-ink) }
 .scan-preview { overflow-wrap:anywhere; max-height:4.7em; overflow:auto }
+
+.illustrated-copy { display:flow-root; margin:12px 0 }
+.illustrated-copy .print-line p { margin:0 }
+.note-figure { position:relative; overflow:hidden; background:var(--surface); margin:12px 0; clear:both }
+.note-figure img { position:absolute; display:block; height:auto; max-width:none }
+.note-figure.left { float:left; margin:4px 14px 6px 0; max-width:48% }
+.note-figure.right { float:right; margin:4px 0 6px 14px; max-width:48% }
+.figure-select { position:relative; width:fit-content; margin:auto; touch-action:none; user-select:none; cursor:crosshair }
+.figure-select img { display:block; max-width:100%; max-height:56dvh; pointer-events:none }
+.figure-select span { position:absolute; outline:2px solid #ec6327; background:#ec632722; pointer-events:none }
+.figure-select b { background:#983315; color:white; padding:2px 6px }
+.figure-editor select { width:100%; min-width:0 }
+.figure-editor .editor { grid-template-columns:minmax(0,1fr) }

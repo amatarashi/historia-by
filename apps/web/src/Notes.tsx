@@ -1,3 +1,5 @@
+import {FigureEditor,IllustratedText} from './Illustrations';
+import {findFigures,type Figure} from './figures';
 import {useEffect,useRef,useState} from 'react';
 import {useQuery,useQueryClient} from '@tanstack/react-query';
 import {BookOpen,ChevronLeft,ChevronRight,FileUp,Plus,ScanLine,X} from 'lucide-react';
@@ -51,6 +53,7 @@ function Reader({group,teacher,initial,close}:Props&{initial:Note;close:()=>void
   const {id:note,title}=initial;
   const [pages,setPages]=useState(initial.pages);
   const [index,show]=useState(0);
+  const [drawing,draw]=useState(false);
   const [draft,setDraft]=useState<string|null>(null);
   const text=useTranscripts(group,note,initial.unread??[]);
   const missing=text.unread.filter(id=>pages.includes(id));
@@ -74,13 +77,13 @@ function Reader({group,teacher,initial,close}:Props&{initial:Note;close:()=>void
     return ()=>{stopped.current=true;modal.close();};
   },[]);
   useEffect(()=>{if(dialog.current&&!camera&&!busy)dialog.current.scrollTop=0;},[page,camera,reading]);
-  async function save(canvas:HTMLCanvasElement,embedded?:string){
+  async function save(canvas:HTMLCanvasElement,embedded?:string,figures=findFigures(canvas)){
     const id=crypto.randomUUID();
     const jpeg=compress(canvas);
-    const extracted=embedded&&embedded.length<=30000?embedded:undefined;
-    const inline=extracted&&new Blob([JSON.stringify(extracted)]).size+jpeg.length<382000;
-    await call('teacher.noteAdd',{group,note,page:id,image:jpeg,text:inline?extracted:undefined});
-    if(!inline)text.enqueue([{page:id,image:jpeg,text:extracted}]);
+    const extracted=embedded!==undefined&&embedded.length<=30000?embedded:undefined;
+    const inline=extracted!==undefined&&new Blob([JSON.stringify({figures,text:extracted})]).size+jpeg.length<382000;
+    await call('teacher.noteAdd',{group,note,page:id,image:jpeg,figures,text:inline?extracted:undefined});
+    if(!inline)text.enqueue([{page:id,image:jpeg,figures,text:extracted}]);
     setPages(previous=>[...previous,id]);
     if(pages.length===119){scan(false);show(119);read(true);}
   }
@@ -116,6 +119,7 @@ function Reader({group,teacher,initial,close}:Props&{initial:Note;close:()=>void
   const exit=()=>{
     if(busy)return;
     if(camera)scan(false);
+    else if(drawing)draw(false);
     else if(draft!==null){if(draft===image.data?.text||window.confirm('Отменить правки текста?'))setDraft(null);}
     else if(!text.pending||window.confirm('Остановить распознавание? Снимки сохранены. Продолжить можно из черновика.'))close();
   };
@@ -127,7 +131,13 @@ function Reader({group,teacher,initial,close}:Props&{initial:Note;close:()=>void
     {camera&&pages.length<120?<ScanCamera recognize={text.recognize} count={pages.length} save={save} close={()=>{scan(false);show(Math.max(0,pages.length-1));read(pages.length>0);}}/>:<>
       {busy&&<div role="status">{busy} {busy.startsWith('Сохраняем страницу')&&<button className="btn secondary" onClick={()=>{stopped.current=true;}}>Остановить</button>}</div>}
       {error&&<p role="alert">{error}</p>}
-      {draft!==null?<div className="editor">
+      {drawing&&image.data?<fieldset disabled={!!busy}><FigureEditor scan={image.data} cancel={()=>draw(false)} save={async figures=>{
+        setBusy('Сохраняем рисунки…');setError('');
+        try{
+          await call('teacher.noteFigures',{group,note,page,figures});
+          await image.refetch();draw(false);
+        }catch(err){setError(message(err));}finally{setBusy('');}
+      }}/></fieldset>:draft!==null?<div className="editor">
         <label>Текст страницы<textarea rows={10} value={draft} maxLength={30000} onChange={e=>setDraft(e.target.value)}/></label>
         <div className="actions"><button className="btn accent" disabled={!!busy} onClick={async()=>{
           setBusy('Сохраняем…');setError('');
@@ -161,11 +171,12 @@ function Reader({group,teacher,initial,close}:Props&{initial:Note;close:()=>void
             <button className="circle" disabled={index>=pages.length-1} aria-label="Следующая страница" onClick={()=>show(index+1)}><ChevronRight/></button>
           </div>
           {image.data&&<section className="transcript">
-            {image.data.text?<><h3>Текст страницы</h3>{editable&&<small>Сверьте имена и даты с оригиналом перед публикацией.</small>}<p>{image.data.text}</p></>:
+            {image.data.text||image.data.figures?.length?<><h3>Содержание страницы</h3>{editable&&<small>Сверьте имена и даты с оригиналом перед публикацией.</small>}<IllustratedText source={{group,note,page,teacher}} text={image.data.text} figures={image.data.figures??[]}/></>:
               editable&&!text.pending&&<p className="hint">{image.data.text===null?'Текст ещё не распознан.':'Печатный текст не найден.'}</p>}
             {editable&&!text.pending&&<div className="actions">
               {missing.length>0&&<button className="btn secondary small" onClick={()=>text.enqueue(missing.map(page=>({page})))}>
                 Распознать страницы ({missing.length})</button>}
+              <button className="btn secondary small" onClick={()=>draw(true)}>Настроить рисунки</button>
               <button className="btn secondary small" onClick={()=>setDraft(image.data.text??'')}>{image.data.text?'Исправить текст':'Ввести текст'}</button>
             </div>}
             {image.data.text&&<h3>Оригинал с иллюстрациями</h3>}
@@ -194,13 +205,13 @@ function Reader({group,teacher,initial,close}:Props&{initial:Note;close:()=>void
 
 function FullNote({group,teacher,note,open}:Props&{note:string;open:(id:string)=>void}){
   const content=useQuery({queryKey:['note-read',group,note,teacher],gcTime:0,staleTime:0,
-    queryFn:({signal})=>call<{id:string;text:string|null}[]>(teacher?'teacher.noteRead':'student.noteRead',{group,note},signal)});
+    queryFn:({signal})=>call<{id:string;text:string|null;figures:Figure[]}[]>(teacher?'teacher.noteRead':'student.noteRead',{group,note},signal)});
   if(content.error)return <button className="btn secondary" onClick={()=>void content.refetch()}>Загрузить текст ещё раз</button>;
   if(!content.data)return <p>Открываем конспект…</p>;
   return <article className="full-note transcript">
-    {content.data.map(({id,text},i)=><section key={id}>
+    {content.data.map(({id,text,figures},i)=><section key={id}>
       <button className="subtle-link" onClick={()=>open(id)}>Страница {i+1} · Оригинал{teacher?' и текст':''}</button>
-      <p>{text||'Нет распознанного текста. Откройте оригинал страницы.'}</p>
+      <IllustratedText source={{group,note,page:id,teacher}} text={text} figures={figures??[]}/>
     </section>)}
   </article>;
 }

@@ -109,6 +109,10 @@ test('developer grants the teacher role and the teacher receives an invited lear
         paint.fillStyle='black';paint.font='38px Arial';
         const lines=second?['Кревская уния','В 1385 году было заключено','соглашение в замке Крево.']:['История Беларуси','Минск и Полоцк','Древние города Беларуси'];
         lines.forEach((text,i)=>paint.fillText(text,90,(second?400:160)+i*80));
+        if(!second){
+          paint.fillStyle='#2675a5';paint.fillRect(220,500,520,340);
+          paint.fillStyle='white';paint.fillRect(300,600,360,140);
+        }
         paint.restore();
       },50);
     });
@@ -119,17 +123,21 @@ test('developer grants the teacher role and the teacher receives an invited lear
     await teacherPage.evaluate(()=>{document.body.dataset.nextSheet='yes';});
     await expect(modal.getByRole('status')).toContainText('Страниц 2',{timeout:20000});
     await modal.getByText('К конспекту').click();
-    await expect(modal.locator('.full-note p')).toHaveCount(2);
-    const sheets=await modal.locator('.full-note p').allTextContents();
+    await expect(modal.locator('.full-note section')).toHaveCount(2);
+    const sheets=await modal.locator('.full-note section').evaluateAll(nodes=>nodes.map(el=>Array.from(el.querySelectorAll('p'),p=>p.textContent).join(' ')));
     expect(sheets.map(s=>s.replace(/\s+/g,' ').trim())).toEqual(['История Беларуси Минск и Полоцк Древние города Беларуси','Кревская уния В 1385 году было заключено соглашение в замке Крево.']);
+    await expect(modal.locator('.note-figure img')).toHaveCount(1);
     await modal.getByText('Страница 1 · Оригинал',{exact:false}).click();
+    await modal.getByText('Настроить рисунки').click();
+    await modal.getByLabel('Место рисунка 1').selectOption('1');
+    await modal.getByText('Сохранить рисунки').click();
     await modal.getByText('Исправить текст').click();
     await modal.getByRole('textbox').fill('История Беларуси. Мінск і Полацк');
     await modal.getByText('Сохранить текст').click();
     await expect(modal.locator('.transcript p')).toContainText('Мінск і Полацк');
     const paper=await browser.newPage();
-    await paper.setContent('<h1>Page 1</h1><h1 style="break-before:page">Page 2</h1>');
-    const pdf=await paper.pdf();
+    await paper.setContent('<h1>Page 1</h1><svg width="500" height="250"><circle cx="250" cy="125" r="115" fill="none" stroke="black" stroke-width="4"/></svg><p>After the drawing</p><div style="break-before:page"><div style="float:right;width:230px;height:290px;background:#35725f"></div><h1>Page 2</h1></div>');
+    const pdf=await paper.pdf({printBackground:true});
     await paper.close();
     await modal.locator('input[type=file]').setInputFiles({name:'notes.pdf',mimeType:'application/pdf',buffer:pdf});
     await expect(modal.getByText('4 из 4')).toBeVisible({timeout:15000});
@@ -139,7 +147,13 @@ test('developer grants the teacher role and the teacher receives an invited lear
     await studentPage.reload();
     await studentPage.getByRole('button',{name:/История Беларуси/}).click();
     const reader=studentPage.getByRole('dialog');
-    await expect(reader.locator('.full-note p')).toHaveCount(4);
+    await expect(reader.locator('.full-note section')).toHaveCount(4);
+    await expect(reader.locator('.full-note .note-figure')).toHaveCount(3);
+    const middle=reader.locator('.full-note section').nth(2);
+    await expect(middle.locator('.print-line').first().locator('p')).toContainText('Page 1');
+    await expect(middle.locator('.print-line').nth(1).locator('figure + p')).toContainText('After the drawing');
+    await expect(reader.locator('.full-note section').last().locator('figure.right')).toHaveCount(1);
+    await expect(reader.locator('.full-note section').first().locator('figure img')).toBeVisible();
     await reader.getByText('Страница 1 · Оригинал').click();
     await expect(reader.getByText('1 из 4')).toBeVisible();
     await expect(reader.locator('.transcript p')).toContainText('Мінск і Полацк');
@@ -148,7 +162,7 @@ test('developer grants the teacher role and the teacher receives an invited lear
     await expect(reader.locator('.transcript p')).toContainText('Кревская уния');
     await reader.getByRole('button',{name:'Следующая страница'}).click();
     await expect(reader.getByRole('img',{name:'Страница 3'})).toBeVisible();
-    await expect(reader.locator('.transcript p')).toContainText('Page 1');
+    await expect(reader.locator('.transcript p').first()).toContainText('Page 1');
     await expect(reader.getByText('Сканировать')).toHaveCount(0);
     expect(await reader.evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true);
     await reader.getByRole('button',{name:'Закрыть конспект'}).click();

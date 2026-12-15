@@ -1,10 +1,11 @@
+import {withoutFigures,type Figure} from './figures';
 import {useEffect,useRef,useState} from 'react';
 import {useQueryClient} from '@tanstack/react-query';
 import type {Worker} from 'tesseract.js';
 import {call} from './api';
 
-export type ScanPage={image:string;text:string|null};
-type Job={page:string;image?:string;text?:string};
+export type ScanPage={figures:Figure[];image:string;text:string|null};
+type Job={page:string;figures?:Figure[];image?:string;text?:string};
 export function useTranscripts(group:string,note:string,initial:string[]){
   const cache=useQueryClient();
   const [unread,setUnread]=useState(initial);
@@ -51,12 +52,23 @@ export function useTranscripts(group:string,note:string,initial:string[]){
     async function run(){
       let text=current.text;
       if(!text){
-        const image=current.image??(await call<ScanPage>('teacher.notePage',{group,note,page})).image;
+        const {image,figures}=current.image?current:await call<ScanPage>('teacher.notePage',{group,note,page});
         if(cancelled)return;
         worker.current??=import('./ocr').then(m=>m.makeReader());
         const reader=await worker.current;
         if(cancelled)return;
-        const result=await reader.recognize('data:image/jpeg;base64,'+image);
+        const src='data:image/jpeg;base64,'+image;
+        let input:string|HTMLCanvasElement=src;
+        if(figures?.length){
+          const original=new Image();
+          original.src=src;
+          await original.decode();
+          const canvas=document.createElement('canvas');
+          canvas.width=original.naturalWidth;canvas.height=original.naturalHeight;
+          canvas.getContext('2d')!.drawImage(original,0,0);
+          input=withoutFigures(canvas,figures);
+        }
+        const result=await reader.recognize(input);
         text=result.data.text.replace(/\u0000/g,'').trim();
       }
       if(!cancelled)await store(page,text);

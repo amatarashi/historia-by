@@ -13,6 +13,11 @@ const attempt = { id: z.uuid() };
 const base = { preview: z.boolean().optional(), rolePreview:z.enum(['teacher','student']).optional() };
 const group={group:z.uuid()};
 const note={...base,...group,note:z.uuid()};
+const fraction=z.number().min(0).max(1);
+const figures=z.array(z.object({
+  x:fraction,y:fraction,w:fraction.positive(),h:fraction.positive(),at:fraction,
+  side:z.enum(['left','right','center']),
+}).refine(f=>f.x+f.w<=1.000001&&f.y+f.h<=1.000001)).max(16);
 const transcript=z.string().max(30000);
 const notePage={...note,page:z.uuid()};
 const telegramId=z.string().regex(/^[1-9][0-9]{0,15}$/);
@@ -50,7 +55,8 @@ const schemas = {
   'student.notePage':z.object(notePage),
   'teacher.noteCreate':z.object({...base,...group,title:z.string().trim().min(1).max(100)}),
   'teacher.noteText':z.object({...notePage,text:transcript,manual:z.boolean().optional()}),
-  'teacher.noteAdd':z.object({...notePage,text:transcript.optional(),image:z.string().max(360000).startsWith('/9j/').pipe(z.base64())}),
+  'teacher.noteFigures':z.object({...notePage,figures}),
+  'teacher.noteAdd':z.object({...notePage,figures:figures.optional(),text:transcript.optional(),image:z.string().max(360000).startsWith('/9j/').pipe(z.base64())}),
   'teacher.noteEdit':z.object({...notePage,move:z.number().int().min(-1).max(1)}),
   'teacher.notePublish':z.object({...note,published:z.boolean()}),
   'teacher.noteDelete':z.object(note),
