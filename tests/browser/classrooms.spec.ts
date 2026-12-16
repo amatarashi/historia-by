@@ -4,7 +4,7 @@ import { database } from '../db';
 import { telegramProfile } from '../../supabase/functions/_shared/telegram';
 
 test('developer grants the teacher role and the teacher receives an invited learner',async({browser,page})=>{
-  test.setTimeout(75000);
+  test.setTimeout(95000);
   const server=await database();
   const token='classroom-browser-fixture';
   const developer={id:800,first_name:'Разработчик'};
@@ -124,7 +124,12 @@ test('developer grants the teacher role and the teacher receives an invited lear
     await expect(modal.getByRole('status')).toContainText('Страниц 0');
     await teacherPage.evaluate(()=>{document.body.dataset.tilted='yes';});
     await expect(modal.getByRole('status')).toContainText('Страниц 1',{timeout:25000});
-    await teacherPage.waitForTimeout(2400);
+    await teacherPage.evaluate(()=>{
+      const camera=document.querySelector('video')!.srcObject as MediaStream;
+      camera.getVideoTracks()[0].dispatchEvent(new Event('ended'));
+    });
+    await modal.getByText('Включить камеру').click();
+    await expect(modal.getByRole('status')).toContainText('Этот лист уже сохранён',{timeout:20000});
     await expect(modal.getByRole('status')).toContainText('Страниц 1');
     await teacherPage.evaluate(()=>{document.body.dataset.nextSheet='yes';});
     await expect(modal.getByRole('status')).toContainText('Страниц 2',{timeout:20000});

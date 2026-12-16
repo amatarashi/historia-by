@@ -49,6 +49,8 @@ export default function Notes({group,teacher=false}:Props){
   </section>;
 }
 
+const retryable=(err:ApiError)=>['network','server','rate_limited'].includes(err.code);
+
 function Reader({group,teacher,initial,close}:Props&{initial:Note;close:()=>void}){
   const {id:note,title}=initial;
   const [pages,setPages]=useState(initial.pages);
@@ -66,6 +68,7 @@ function Reader({group,teacher,initial,close}:Props&{initial:Note;close:()=>void
   const [remove,setRemove]=useState<'page'|'note'|null>(null);
   const dialog=useRef<HTMLDialogElement>(null);
   const files=useRef<HTMLInputElement>(null);
+  const pendingFiles=useRef<ReturnType<typeof readScans>|null>(null);
   const stopped=useRef(false);
   const editable=teacher&&!initial.published;
   const page=pages[index];
@@ -87,7 +90,7 @@ function Reader({group,teacher,initial,close}:Props&{initial:Note;close:()=>void
     const modal=dialog.current!;
     stopped.current=false;
     modal.showModal();
-    return ()=>{stopped.current=true;modal.close();};
+    return ()=>{stopped.current=true;void pendingFiles.current?.return(undefined);modal.close();};
   },[]);
   useEffect(()=>{if(dialog.current)dialog.current.scrollTop=0;},[page,camera,reading,drawing,retryPage,remove]);
   async function save(canvas:HTMLCanvasElement,embedded?:string,figures=findFigures(canvas)){
@@ -105,7 +108,7 @@ function Reader({group,teacher,initial,close}:Props&{initial:Note;close:()=>void
     };
     try{await send();}
     catch(err){
-      if(err instanceof ApiError&&['network','server'].includes(err.code)){
+      if(err instanceof ApiError&&retryable(err)){
         setRetryPage(()=>send);
         setError(message(err));scan(false);
       }
@@ -115,20 +118,32 @@ function Reader({group,teacher,initial,close}:Props&{initial:Note;close:()=>void
   async function upload(batch:File[]){
     if(!batch.length)return;
     if(batch.length>120-pages.length){setError('Слишком много файлов. Свободных страниц — '+(120-pages.length)+'.');return;}
+    read(false);
+    pendingFiles.current=readScans(batch,120-pages.length);
+    await continueUpload(pages.length);
+  }
+  async function continueUpload(start:number){
+    const source=pendingFiles.current;
+    if(!source)return;
     stopped.current=false;
     setError('');setBusy('Читаем файлы…');
     let added=0;
     try{
-      for await(const {canvas,text:embedded} of readScans(batch,120-pages.length)){
-        if(stopped.current)break;
-        setBusy('Сохраняем страницу '+(pages.length+added+1)+'…');
+      // Keep the iterator at the next page while the current upload awaits retry.
+      while(!stopped.current){
+        const next=await source.next();
+        if(next.done||stopped.current)break;
+        const {canvas,text:embedded}=next.value;
+        setBusy('Сохраняем страницу '+(start+added+1)+'…');
         await save(canvas,embedded);
-        show(pages.length+added++);
-        if(stopped.current)break;
+        show(start+added++);
       }
     }catch(err){
+      if(err instanceof ApiError&&retryable(err))return;
       setError('Добавлено страниц за эту загрузку — '+added+'. '+(err instanceof DOMException?'Не удалось прочитать файл. Выберите JPEG, PNG или PDF.':message(err)));
     }finally{setBusy('');}
+    pendingFiles.current=null;
+    await source.return(undefined);
   }
   async function update(action:string,move?:number){
     setError('');setBusy('Сохраняем…');setRemove(null);
@@ -161,10 +176,10 @@ function Reader({group,teacher,initial,close}:Props&{initial:Note;close:()=>void
       {busy&&<div role="status">{busy} {busy.startsWith('Сохраняем страницу')&&<button className="btn secondary" onClick={()=>{stopped.current=true;}}>Остановить</button>}</div>}
       {error&&<p role="alert">{error}</p>}
       {retryPage?<div className="editor">
-        <p>Сохранение страницы не подтверждено. Повторите отправку без повторной съёмки. Остальные файлы можно добавить после этого.</p>
+        <p>Сохранение страницы не подтверждено. Повторите отправку без повторной съёмки. {pendingFiles.current&&' Загрузка продолжится с места остановки.'}</p>
         <button className="btn accent" disabled={!!busy} onClick={async()=>{
           setBusy('Повторяем отправку…');setError('');
-          try{await retryPage();show(pages.length);}
+          try{await retryPage();show(pages.length);await continueUpload(pages.length+1);}
           catch(err){setError(message(err));}finally{setBusy('');}
         }}>Повторить отправку</button>
       </div>:drawing&&image.data?<fieldset disabled={!!busy}><FigureEditor scan={image.data} cancel={()=>draw(false)} save={async figures=>{

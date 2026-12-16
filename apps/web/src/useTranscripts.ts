@@ -52,8 +52,15 @@ export function useTranscripts(group:string,note:string,initial:string[]){
     async function run(){
       let text=current.text;
       if(!text){
-        const {image,figures}=current.image?current:await call<ScanPage>('teacher.notePage',{group,note,page});
+        const saved=current.image?undefined:await call<ScanPage>('teacher.notePage',{group,note,page});
         if(cancelled)return;
+        // A previous noteText request may have succeeded despite a lost response.
+        if(saved&&saved.text!==null){
+          cache.setQueryData(['note-image',group,note,page,true],saved);
+          setUnread(list=>list.filter(id=>id!==page));
+          return;
+        }
+        const {image,figures}=saved??current;
         worker.current??=import('./ocr').then(m=>m.makeReader());
         const reader=await worker.current;
         if(cancelled)return;
