@@ -32,8 +32,7 @@ export default function ScanCamera({save,close,count,recognize}:Props){
     const ctx=sample.getContext('2d',{willReadFrequently:true})!;
     ctx.imageSmoothingQuality='high';
     const detector=new PageDetector();
-    let previousText='',warned=false;
-    let previousPictures:Uint8ClampedArray=new Uint8ClampedArray();
+    let warned=false;
     let stream:MediaStream|undefined,timer:number|undefined,disposed=false,busy=false;
     const stop=()=>{
       disposed=true;
