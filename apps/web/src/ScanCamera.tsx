@@ -20,6 +20,7 @@ export default function ScanCamera({save,close,count,recognize}:Props){
   const [glareWarning,setGlareWarning]=useState(false);
   const [preview,setPreview]=useState('');
   const capture=useRef<(manual?:boolean)=>void>(()=>{});
+  const lastSaved=useRef<{text:string;pictures:Uint8ClampedArray}|null>(null);
   const settings=useRef({auto,save});
   settings.current={auto,save};
   useEffect(()=>{
@@ -74,14 +75,15 @@ export default function ScanCamera({save,close,count,recognize}:Props){
             detector.retry();
             return;
           }
-          if((samePrint(previousText,result.text)||(!result.text&&!previousText))&&samePictures(previousPictures,pictures)){
+          const last=lastSaved.current;
+          if(last&&(samePrint(last.text,result.text)||(!result.text&&!last.text))&&samePictures(last.pictures,pictures)){
             setStatus('Этот лист уже сохранён. Покажите следующий.');
             return;
           }
         }
         setStatus('Добавляю страницу в конспект…');
         await settings.current.save(frame,result.text,figures);
-        previousText=result.text;previousPictures=pictures;
+        lastSaved.current={text:result.text,pictures};
         if(!disposed){
           setPreview((figures.length?'Рисунков: '+figures.length+' · ':'')+result.text.slice(0,160));
           setStatus(result.confidence<78?'Сохранено. Проверьте текст в черновике.':'Сохранено. Покажите следующий лист.');
