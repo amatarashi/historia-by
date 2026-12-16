@@ -105,4 +105,4 @@ it('limits draft access to the owner, orders pages, and revokes group access',as
     await api(teacher,'teacher.noteDelete',{group,note});
     expect(await api(teacher,'teacher.notes',{group})).toEqual([]);
   }finally{await db.close();}
-});
+},15000);

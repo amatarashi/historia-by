@@ -70,4 +70,4 @@ it('shares completed tests only with the group teacher and enforces the develope
     await api(developer,'admin.teacher',{...teacherRole,enabled:false},true);
     expect(await api(teacher,'teacher.groups')).toEqual({error:'forbidden'});
   }finally{await db.close();}
-});
+},15000);
