@@ -36,7 +36,18 @@ function rememberTheme(theme: Theme) {
   }
 }
 const go = (path:string) => { window.location.hash=path; };
-const current = () => window.location.hash.replace(/^#/,'') || '/';
+const current = () => {
+  const hash=window.location.hash.slice(1);
+  // Telegram may append its launch parameters after an existing Mini App route.
+  return hash.startsWith('/') ? hash.split(/[?&]/,1)[0] : '/';
+};
+
+function cancelNote(){
+  const dialog=document.querySelector<HTMLDialogElement>('dialog.note-reader[open]');
+  if(!dialog)return false;
+  dialog.dispatchEvent(new Event('cancel',{cancelable:true}));
+  return true;
+}
 
 function FullscreenButton() {
   const app = telegram();
@@ -243,6 +254,10 @@ export default function App() {
       const next=current();
       if(approvedPath.current===next){approvedPath.current=null;return;}
       if(next===route)return;
+      if(cancelNote()){
+        window.history.replaceState(window.history.state,'','#'+route);
+        return;
+      }
       if(runningId){
         window.history.replaceState(window.history.state,'','#'+route);
         requestRoute(next);
@@ -291,7 +306,7 @@ export default function App() {
   useEffect(()=>{
     const back=telegram()?.BackButton;
     if(!back)return;
-    const up=()=>requestRoute(isQuiz ? exitTarget.current : route.split('/').slice(0,-1).join('/')||'/');
+    const up=()=>{if(!cancelNote())requestRoute(isQuiz ? exitTarget.current : route.split('/').slice(0,-1).join('/')||'/');};
     if(route==='/')back.hide();else back.show();
     back.onClick(up);return()=>back.offClick(up);
   },[route,hasLaunch,isQuiz,requestRoute]);

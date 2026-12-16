@@ -44,8 +44,12 @@ export async function* readScans(files:File[],remaining:number){
             .replace(/ +\n/g,'\n').replace(/\u0000/g,'').trim();
           page.cleanup();
           remaining--;
-          yield {canvas,text};
+          yield {canvas,text:text||undefined};
         }
+      }catch(error){
+        if(error instanceof Error&&error.name==='PasswordException')throw Error('PDF защищён паролем. Загрузите копию без пароля.');
+        if(error instanceof Error&&error.name==='InvalidPDFException')throw Error('PDF повреждён или имеет неверный формат.');
+        throw error;
       }finally{await task.destroy();}
     }else{
       if(!remaining--)throw Error('В конспекте уже 120 страниц.');
@@ -64,40 +68,86 @@ function alignedDistance(a:Float32Array,b:Float32Array,width:number){
   const height=a.length/width;
   let best=Infinity;
   for(let dy=-3;dy<=3;dy++)for(let dx=-3;dx<=3;dx++){
-    let sum=0;
+    let sum=0,offset=0;
     const shift=dy*width+dx;
-    for(let y=3;y<height-3;y++){
-      const end=(y+1)*width-3;
-      for(let i=y*width+3;i<end;i++)sum+=Math.abs(a[i]-b[i+shift]);
+    const area=(width-10)*(height-10);
+    for(let y=5;y<height-5;y++){
+      const end=(y+1)*width-5;
+      for(let i=y*width+5;i<end;i++)offset+=a[i]-b[i+shift];
     }
-    best=Math.min(best,sum/((width-6)*(height-6)));
+    offset/=area;
+    for(let y=5;y<height-5;y++){
+      const end=(y+1)*width-5;
+      for(let i=y*width+5;i<end;i++)sum+=Math.abs(a[i]-b[i+shift]-offset);
+    }
+    best=Math.min(best,sum/area);
     if(best===0)return 0;
   }
   return best;
+}
+
+// Compare patches of print rather than individual strokes. Small shifts in
+// the camera then have less effect than a different paragraph in the same layout.
+function density(sample:Float32Array,width:number){
+  const grid=new Float32Array(sample.length);
+  for(let i=width*2+2;i<sample.length-width*2-2;i++){
+    let sum=0;
+    for(let row=-2;row<=2;row++){
+      const n=i+width*row;
+      sum+=sample[n-2]+sample[n-1]+sample[n]+sample[n+1]+sample[n+2];
+    }
+    grid[i]=sum/25;
+  }
+  return grid;
 }
 
 // Compare the central print area, ignoring uniform brightness changes.
 export class PageDetector {
   previous?:Float32Array;
   captured?:Float32Array;
+  private patches?:Float32Array;
+  private drift=0;
+  private threshold=0;
+  private changed=0;
   stable=0;
   sample(pixels:Uint8ClampedArray,width:number){
     const sample=new Float32Array(pixels.length/4);
     let sum=0;
     for(let i=0;i<sample.length;i++)sum+=sample[i]=pixels[i*4+1];
     for(let i=0;i<sample.length;i++)sample[i]-=sum/sample.length;
+    // A blank sheet or smooth shadow between pages re-arms capture.
+    let edges=0;
+    for(let i=width;i<sample.length;i++){
+      if(Math.abs(sample[i]-sample[i-width])>6 || (i%width && Math.abs(sample[i]-sample[i-1])>6))edges++;
+    }
+    if(edges<sample.length*.001){
+      this.retry();
+      this.previous=this.patches=undefined;
+      return false;
+    }
     const variation=sample.reduce((s,x)=>s+Math.abs(x),0)/sample.length;
     const tolerance=Math.max(3,variation*.62);
     const steady=this.previous && alignedDistance(this.previous,sample,width)<tolerance;
     this.previous=sample;
-    const different=!this.captured||alignedDistance(this.captured,sample,width)>Math.max(4,tolerance*1.25);
+    const grid=density(sample,width);
+    if(this.captured){
+      const delta=alignedDistance(this.captured,grid,width);
+      this.changed=delta>this.threshold?this.changed+1:0;
+      if(this.changed>=2||delta>Math.max(4,this.threshold*3))this.retry();
+    }
+    if(!this.captured&&steady&&this.patches){
+      const change=alignedDistance(this.patches,grid,width);
+      this.drift=(this.stable*this.drift+change)/(this.stable+1);
+    }
+    this.patches=grid;
+    const different=!this.captured;
     let ink=0;
     for(const value of sample)if(value< -32)ink++;
     this.stable=steady&&different&&sum/sample.length>55&&ink>sample.length*.002?this.stable+1:0;
     return this.stable>=5;
   }
   retry(){this.captured=undefined;this.stable=0;}
-  mark(){this.captured=this.previous;this.stable=0;}
+  mark(){this.captured=this.patches;this.threshold=Math.max(.08,this.drift*1.55);this.changed=0;this.stable=0;}
 }
 
 // Normalize local illumination for OCR only. Preserve the colour frame for review.

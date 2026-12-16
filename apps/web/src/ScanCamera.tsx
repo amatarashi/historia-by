@@ -13,6 +13,8 @@ export default function ScanCamera({save,close,count,recognize}:Props){
   const video=useRef<HTMLVideoElement>(null);
   const [status,setStatus]=useState('Запрашиваем доступ к камере…');
   const [ready,setReady]=useState(false);
+  const [unavailable,setUnavailable]=useState(false);
+  const [attempt,restart]=useState(0);
   const [saving,setSaving]=useState(false);
   const [auto,setAuto]=useState(true);
   const [glareWarning,setGlareWarning]=useState(false);
@@ -22,9 +24,12 @@ export default function ScanCamera({save,close,count,recognize}:Props){
   settings.current={auto,save};
   useEffect(()=>{
     const view=video.current!;
+    setUnavailable(false);setStatus('Запрашиваем доступ к камере…');
+    setGlareWarning(false);
     const sample=document.createElement('canvas');
     sample.width=96;sample.height=128;
     const ctx=sample.getContext('2d',{willReadFrequently:true})!;
+    ctx.imageSmoothingQuality='high';
     const detector=new PageDetector();
     let previousText='',warned=false;
     let previousPictures:Uint8ClampedArray=new Uint8ClampedArray();
@@ -34,10 +39,10 @@ export default function ScanCamera({save,close,count,recognize}:Props){
       stream?.getTracks().forEach(track=>track.stop());
       window.clearInterval(timer);
       view.srcObject=null;
-      setReady(false);
+      setReady(false);setUnavailable(true);
     };
     const pause=()=>{
-      if(document.hidden){stop();setStatus('Камера остановлена. Вернитесь в конспект и откройте её снова.');}
+      if(document.hidden&&!disposed){stop();setStatus('Камера остановлена. Включите её для продолжения.');}
     };
     capture.current=async(manual=false)=>{
       if(busy||disposed||!view.videoWidth)return;
@@ -95,6 +100,10 @@ export default function ScanCamera({save,close,count,recognize}:Props){
       try{
         stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:3200},height:{ideal:2400}},audio:false});
         if(disposed){stream.getTracks().forEach(track=>track.stop());return;}
+        stream.getVideoTracks()[0]?.addEventListener('ended',()=>{
+          if(disposed)return;
+          stop();setStatus('Доступ к камере прерван. Включите её снова.');
+        },{once:true});
         view.srcObject=stream;
         await view.play();
         if(disposed)return;
@@ -111,18 +120,20 @@ export default function ScanCamera({save,close,count,recognize}:Props){
         setStatus('Камера недоступна. Разрешите доступ к ней в настройках Telegram или загрузите фото и PDF из конспекта.');
       }
     }
-    void start();
+    // Do not request permission twice when the view is immediately remounted.
+    queueMicrotask(()=>{if(!disposed)void start();});
     document.addEventListener('visibilitychange',pause);
     return ()=>{document.removeEventListener('visibilitychange',pause);stop();};
-  },[]);
-  return <div className="scan-camera">
+  },[attempt]);
+  return <div className="scan-camera" aria-busy={saving}>
     <p>Покажите весь лист крупно и ровно. Лёгкое движение допустимо. Перелистывайте после сообщения о сохранении.</p>
-    <video muted playsInline ref={video} aria-label="Предпросмотр камеры"/>
+    <video hidden={unavailable} muted playsInline ref={video} aria-label="Предпросмотр камеры"/>
     <strong role="status" className={glareWarning?'scan-warning':undefined}>{status} · Страниц {count}</strong>
     {preview&&<small className="scan-preview">{preview}</small>}
     <label><input type="checkbox" checked={auto} onChange={e=>setAuto(e.target.checked)}/> Автосъёмка после остановки</label>
     <div className="actions">
-      <button className="btn accent" disabled={!ready||saving} onClick={()=>capture.current(true)}><Camera size={18}/> {glareWarning?'Снять с бликом':'Снять вручную'}</button>
+      {unavailable?<button className="btn accent" disabled={saving} onClick={()=>restart(n=>n+1)}>Включить камеру</button>:
+      <button className="btn accent" disabled={!ready||saving} onClick={()=>capture.current(true)}><Camera size={18}/> {glareWarning?'Снять с бликом':'Снять вручную'}</button>}
       <button className="btn secondary" disabled={saving} onClick={close}><Check size={18}/>К конспекту</button>
     </div>
   </div>;

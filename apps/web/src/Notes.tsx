@@ -3,7 +3,7 @@ import {findFigures,type Figure} from './figures';
 import {useEffect,useRef,useState} from 'react';
 import {useQuery,useQueryClient} from '@tanstack/react-query';
 import {BookOpen,ChevronLeft,ChevronRight,FileUp,Plus,ScanLine,X} from 'lucide-react';
-import {call} from './api';
+import {ApiError,call,telegram} from './api';
 import {compress,readScans} from './scan';
 import ScanCamera from './ScanCamera';
 import {useTranscripts,type ScanPage} from './useTranscripts';
@@ -60,6 +60,7 @@ function Reader({group,teacher,initial,close}:Props&{initial:Note;close:()=>void
   const [zoom,setZoom]=useState(false);
   const [reading,read]=useState(initial.published);
   const [camera,scan]=useState(false);
+  const [retryPage,setRetryPage]=useState<(()=>Promise<void>)|null>(null);
   const [busy,setBusy]=useState('');
   const [error,setError]=useState('');
   const [remove,setRemove]=useState<'page'|'note'|null>(null);
@@ -68,6 +69,18 @@ function Reader({group,teacher,initial,close}:Props&{initial:Note;close:()=>void
   const stopped=useRef(false);
   const editable=teacher&&!initial.published;
   const page=pages[index];
+  const protect=!!(camera||busy||text.pending||retryPage||drawing||draft!==null);
+  useEffect(()=>{
+    if(!protect)return;
+    const app=telegram();
+    if(app?.enableClosingConfirmation&&app.disableClosingConfirmation&&app.isVersionAtLeast?.('6.2')){
+      app.enableClosingConfirmation();
+      return ()=>app.disableClosingConfirmation?.();
+    }
+    const warn=(event:BeforeUnloadEvent)=>{event.preventDefault();event.returnValue=true;};
+    window.addEventListener('beforeunload',warn);
+    return ()=>window.removeEventListener('beforeunload',warn);
+  },[protect]);
   const image=useQuery({queryKey:['note-image',group,note,page,teacher],enabled:!!page&&!camera&&!busy&&!reading,
     gcTime:0,retry:false,queryFn:({signal})=>call<ScanPage>(teacher?'teacher.notePage':'student.notePage',{group,note,page},signal)});
   useEffect(()=>{
@@ -76,16 +89,28 @@ function Reader({group,teacher,initial,close}:Props&{initial:Note;close:()=>void
     modal.showModal();
     return ()=>{stopped.current=true;modal.close();};
   },[]);
-  useEffect(()=>{if(dialog.current&&!camera&&!busy)dialog.current.scrollTop=0;},[page,camera,reading]);
+  useEffect(()=>{if(dialog.current)dialog.current.scrollTop=0;},[page,camera,reading,drawing,retryPage,remove]);
   async function save(canvas:HTMLCanvasElement,embedded?:string,figures=findFigures(canvas)){
     const id=crypto.randomUUID();
     const jpeg=compress(canvas);
     const extracted=embedded!==undefined&&embedded.length<=30000?embedded:undefined;
     const inline=extracted!==undefined&&new Blob([JSON.stringify({figures,text:extracted})]).size+jpeg.length<382000;
-    await call('teacher.noteAdd',{group,note,page:id,image:jpeg,figures,text:inline?extracted:undefined});
-    if(!inline)text.enqueue([{page:id,image:jpeg,figures,text:extracted}]);
-    setPages(previous=>[...previous,id]);
-    if(pages.length===119){scan(false);show(119);read(true);}
+    // The server deduplicates by page UUID, including when a response was lost.
+    const send=async()=>{
+      await call('teacher.noteAdd',{group,note,page:id,image:jpeg,figures,text:inline?extracted:undefined});
+      if(!inline)text.enqueue([{page:id,image:jpeg,figures,text:extracted}]);
+      setPages(previous=>[...previous,id]);
+      setRetryPage(null);
+      if(pages.length===119){scan(false);show(119);read(true);}
+    };
+    try{await send();}
+    catch(err){
+      if(err instanceof ApiError&&['network','server'].includes(err.code)){
+        setRetryPage(()=>send);
+        setError(message(err));scan(false);
+      }
+      throw err;
+    }
   }
   async function upload(batch:File[]){
     if(!batch.length)return;
@@ -118,7 +143,11 @@ function Reader({group,teacher,initial,close}:Props&{initial:Note;close:()=>void
   }
   const exit=()=>{
     if(busy)return;
-    if(camera)scan(false);
+    if(camera){
+      if(!dialog.current?.querySelector('.scan-camera[aria-busy=true]'))scan(false);
+    }
+    else if(retryPage){if(window.confirm('Закрыть конспект без подтверждения сохранения страницы?'))close();}
+    else if(remove)setRemove(null);
     else if(drawing)draw(false);
     else if(draft!==null){if(draft===image.data?.text||window.confirm('Отменить правки текста?'))setDraft(null);}
     else if(!text.pending||window.confirm('Остановить распознавание? Снимки сохранены. Продолжить можно из черновика.'))close();
@@ -131,7 +160,14 @@ function Reader({group,teacher,initial,close}:Props&{initial:Note;close:()=>void
     {camera&&pages.length<120?<ScanCamera recognize={text.recognize} count={pages.length} save={save} close={()=>{scan(false);show(Math.max(0,pages.length-1));read(pages.length>0);}}/>:<>
       {busy&&<div role="status">{busy} {busy.startsWith('Сохраняем страницу')&&<button className="btn secondary" onClick={()=>{stopped.current=true;}}>Остановить</button>}</div>}
       {error&&<p role="alert">{error}</p>}
-      {drawing&&image.data?<fieldset disabled={!!busy}><FigureEditor scan={image.data} cancel={()=>draw(false)} save={async figures=>{
+      {retryPage?<div className="editor">
+        <p>Сохранение страницы не подтверждено. Повторите отправку без повторной съёмки. Остальные файлы можно добавить после этого.</p>
+        <button className="btn accent" disabled={!!busy} onClick={async()=>{
+          setBusy('Повторяем отправку…');setError('');
+          try{await retryPage();show(pages.length);}
+          catch(err){setError(message(err));}finally{setBusy('');}
+        }}>Повторить отправку</button>
+      </div>:drawing&&image.data?<fieldset disabled={!!busy}><FigureEditor scan={image.data} cancel={()=>draw(false)} save={async figures=>{
         setBusy('Сохраняем рисунки…');setError('');
         try{
           await call('teacher.noteFigures',{group,note,page,figures});

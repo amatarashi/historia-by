@@ -43,6 +43,20 @@ it('requires a stable, changed page before each automatic capture',()=>{
   expect(detector.sample(frame(5),64)).toBe(true);
 });
 
+it('rearms for nearly identical print after a blank sheet with a shadow',()=>{
+  const detector=new PageDetector();
+  const frame=(lines:number)=>Uint8ClampedArray.from({length:64*64*4},(_,i)=>{
+    const x=(i>>2)%64,y=i>>8;
+    return 150+x*1.5-(y%4===0&&y<lines&&x<50?80:0);
+  });
+  const held=(lines:number)=>Array.from({length:6},()=>detector.sample(frame(lines),64));
+  expect(held(60).at(-1)).toBe(true);
+  detector.mark();
+  expect(detector.sample(frame(0),64)).toBe(false);
+  expect(held(56)).toEqual([false,false,false,false,false,true]);
+  expect(held(0)).not.toContain(true);
+});
+
 it('limits draft access to the owner, orders pages, and revokes group access',async()=>{
   const {db,api}=await database();
   try{

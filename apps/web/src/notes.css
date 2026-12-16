@@ -53,3 +53,5 @@ body:has(.note-reader[open]) { overflow:hidden }
 .figure-editor .editor { grid-template-columns:minmax(0,1fr) }
 
 .scan-camera .scan-warning { color:var(--error); border-inline-start:3px solid currentColor; padding-inline-start:10px }
+
+.scan-camera video[hidden] { display:none }
