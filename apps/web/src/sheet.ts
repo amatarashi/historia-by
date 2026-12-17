@@ -95,6 +95,13 @@ function drawFigure(ctx:CanvasRenderingContext2D,source:HTMLCanvasElement,f:Figu
   cut.width=0;
 }
 
+// Join a word split at a printed line end. Preserve dashes, numbered
+// lists, compound prefixes and the teacher's stored transcript.
+export function readingText(text:string){
+  return text.replace(/([А-ЯЁІЎа-яёіў]{2,})[-\u00ad][ \t]*\r?\n[ \t]*(?=[а-яёіў])/gu,
+    (_,part:string)=>/^(военно|общественно|социально|северо|юго|русско|белорусско|польско|немецко|по|из|когда|где|что|кто)$/i.test(part)?part+'-':part);
+}
+
 // Work in a fixed page grid. Font sizes and aspect ratios never depend on the
 // size of an individual glyph in the photograph.
 export function composeSheet(source:HTMLCanvasElement,boxes:PrintBox[],text:string,figures:Figure[]){
@@ -102,7 +109,7 @@ export function composeSheet(source:HTMLCanvasElement,boxes:PrintBox[],text:stri
   const w=1440,h=Math.round(w*Math.min(2,Math.max(.7,source.height/source.width)));
   const ctx=canvas.getContext('2d')!;
   const margin=82;
-  const lines=text.split(/\n+/).map(s=>s.trim().replace(/\s+/g,' ')).filter(Boolean);
+  const lines=readingText(text).split(/\n+/).map(s=>s.trim().replace(/\s+/g,' ')).filter(Boolean);
   const hints=lineHints(lines,boxes);
   const base=Math.min(39,Math.max(27,Math.floor((h-2*margin)/Math.max(1,lines.length)/1.44)));
   const drawings=figures.map(f=>({...f,x:f.x*w,y:f.y*h,w:f.w*w,h:f.h*h,

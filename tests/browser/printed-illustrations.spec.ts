@@ -43,6 +43,11 @@ test('recovers missing halftone artwork from a tilted saved scan through student
     await page.getByRole('button',{name:/Рисунок из архива/}).click();
     const modal=page.getByRole('dialog');
     await expect(modal.getByText('Добавить рисунок с листа',{exact:true})).toBeVisible();
+    await modal.getByRole('button',{name:'Как на бумаге'}).click();
+    await expect(modal.locator('canvas')).toBeVisible();
+    await expect(modal.locator('canvas')).not.toHaveAttribute('data-typeset',/.+/);
+    await modal.getByText('К наборному тексту').click();
+    await expect(modal.locator('canvas')).toHaveAttribute('data-typeset','1');
     await modal.getByText('Прочитать заново').click();
     await expect(modal.locator('figure img')).toBeVisible({timeout:30000});
     await expect(modal.getByRole('textbox')).toHaveValue(/1385/);

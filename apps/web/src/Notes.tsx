@@ -257,7 +257,7 @@ function Reader({group,teacher,initial,close}:Props&{initial:Note;close:()=>void
           </div>
           {image.data&&<section className="transcript">
             <IllustratedText key={page} source={{group,note,page,teacher}} text={image.data.text} figures={image.data.figures??[]}/>
-            {editable&&!text.pending&&!image.data.figures?.length&&<p className="hint">Рисунки не найдены. Если на листе есть схема или карта, выделите её кнопкой «Добавить рисунок с листа».</p>}
+            {editable&&!text.pending&&!image.data.figures?.length&&<p className="hint">Рисунки не выделены. В режиме «Как на бумаге» видна вся страница. Для поиска иллюстраций повторите распознавание.</p>}
             {editable&&!text.pending&&<small>Сверьте имена, даты и рисунки с оригиналом перед публикацией.</small>}
             {editable&&!text.pending&&<div className="actions">
               {missing.length>0&&<button className="btn secondary small" onClick={()=>text.enqueue(missing.map(page=>({page})))}>

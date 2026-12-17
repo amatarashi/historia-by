@@ -251,6 +251,36 @@ function maskDesk(data:Uint8ClampedArray,w:number,h:number){
   }
 }
 
+// Keep every printed mark, including unclassified pictures. Estimate the
+// paper once per page so photographs retain their internal tonal range.
+export function facsimile(frame:HTMLCanvasElement){
+  const copy=scanFrame(frame,frame.width,frame.height,Math.max(frame.width,frame.height));
+  const {width:w,height:h}=copy;
+  const ctx=copy.getContext('2d')!;
+  const image=ctx.getImageData(0,0,w,h),data=image.data;
+  maskDesk(data,w,h);
+  const levels=new Uint32Array(256);
+  for(let i=1;i<data.length;i+=4*17)levels[data[i]]++;
+  let paper=255,needed=w*h*.21/17;
+  while(paper>0&&(needed-=levels[paper])>0)paper--;
+  if(paper>145){
+    let r=0,b=0,count=0;
+    for(let i=0;i<data.length;i+=4*17){
+      if(Math.abs(data[i+1]-paper)>5||Math.abs(data[i]-data[i+2])>75)continue;
+      r+=data[i];b+=data[i+2];count++;
+    }
+    if(count){
+      const gain=[r/count,paper,b/count].map(v=>Math.max(1,258/v));
+      for(let i=0;i<data.length;i+=4){
+        for(let c=0;c<3;c++)data[i+c]*=gain[c];
+      }
+    }
+  }
+  ctx.putImageData(image,0,0);
+  const angle=printAngle(copy);
+  return angle?straighten(copy,angle):copy;
+}
+
 // Normalise illumination for recognition.
 export function printedCopy(frame:HTMLCanvasElement){
   const {width:w,height:h}=frame;

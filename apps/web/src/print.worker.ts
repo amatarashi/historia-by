@@ -8,10 +8,10 @@ type Line={x:number;y:number;width:number;height:number;slope:number};
 const canvas=new OffscreenCanvas(1,1);
 const ctx=canvas.getContext('2d',{willReadFrequently:true})!;
 
-async function infer(session:InferenceSession,detect:boolean,sample?:ImageData){
+async function infer(session:InferenceSession,detect:boolean,sample?:ImageData,sharpen=true){
   const {width:w,height:h}=canvas;
   const pixels=(sample??ctx.getImageData(0,0,w,h)).data;
-  if(!detect){
+  if(!detect&&sharpen){
     // Enhance local contrast of small letter strokes after resampling to
     // the model's line height. Keep the colour input for page detection.
     const stride=w*4;
@@ -69,7 +69,17 @@ function lines(map:Float32Array,w:number,h:number){
     found.push({x:(left+right)/2,y:(low+high)/2+slope*((left+right)/2-x),slope,width,height});
   }
   if(found.length>240)throw Error('Use full-page OCR for dense pages');
-  return found.sort((a,b)=>a.y-b.y);
+  found.sort((a,b)=>a.y-b.y);
+  // Captions under a row of portraits can differ by a few pixels in height.
+  const ordered:Line[]=[];
+  for(let i=0;i<found.length;){
+    const first=found[i];
+    let end=i+1;
+    while(end<found.length&&found[end].y-first.y<Math.min(first.height,found[end].height)*.65)end++;
+    ordered.push(...found.slice(i,end).sort((a,b)=>a.x-b.x));
+    i=end;
+  }
+  return ordered;
 }
 
 function decode(output:Tensor){
@@ -98,11 +108,15 @@ async function recognize(image:ImageBitmap,[det,rec]:InferenceSession[]){
     const height=line.height*2, width=line.width+line.height*1.6;
     const scale=48/height;
     canvas.width=Math.max(64,Math.min(2560,Math.ceil(width*scale/8)*8));canvas.height=48;
-    ctx.fillStyle='white';ctx.fillRect(0,0,canvas.width,48);
-    ctx.translate(canvas.width/2,24);
-    ctx.scale(canvas.width/width,scale);
-    ctx.rotate(-Math.atan(line.slope));
-    ctx.drawImage(image,-line.x,-line.y,w,h);
+    function drawLine(span:number){
+      ctx.setTransform(1,0,0,1,0,0);
+      ctx.fillStyle='white';ctx.fillRect(0,0,canvas.width,48);
+      ctx.translate(canvas.width/2,24);
+      ctx.scale(canvas.width/span,scale);
+      ctx.rotate(-Math.atan(line.slope));
+      ctx.drawImage(image,-line.x,-line.y,w,h);
+    }
+    drawLine(width);
     // The white mask over an illustration can look like a large text region.
     // Require actual strokes in the crop before asking the recognizer to read it.
     const crop=ctx.getImageData(0,0,canvas.width,48);
@@ -120,7 +134,14 @@ async function recognize(image:ImageBitmap,[det,rec]:InferenceSession[]){
       const gain=215/(paper-ink);
       for(let i=1;i<crop.data.length;i+=4)crop.data[i]=250-(paper-crop.data[i])*gain;
     }
-    const r=decode(await infer(rec,false,crop));
+    let r=decode(await infer(rec,false,crop));
+    // Retry uncertain lines without sharpening and with a slightly wider
+    // horizontal margin to recover clipped first and last letters.
+    if(r.confidence<.89&&width>height*3){
+      drawLine(width+2*Math.min(line.height*.45,line.width*.04));
+      const alternate=decode(await infer(rec,false,undefined,false));
+      if(alternate.confidence>r.confidence&&alternate.text.length>=r.text.length*.9)r=alternate;
+    }
     if(!r.text||r.confidence<.45)continue;
     const x=Math.max(0,line.x-width/2),y=Math.max(0,line.y-height/2);
     boxes.push([Math.round(x*10000/w),Math.round(y*10000/h),Math.round(Math.min(w-x,width)*10000/w),

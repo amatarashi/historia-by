@@ -59,6 +59,7 @@ export function findFigures(source:HTMLCanvasElement):Figure[]{
         }
         if(j<span||hits<span*.39)continue;
         if(above+below>span*.10)continue;
+        if(step===1&&outlines[p-2*across]&&outlines[p+2*across])continue;
         rules[p-Math.floor(span/2)*step]=1;
       }
     }
@@ -155,6 +156,45 @@ export function findFigures(source:HTMLCanvasElement):Figure[]{
     const area=(right-left+1)*(bottom-top+1);
     if(right-left<4||bottom-top<4||marks<24||size<area*.46||area>texture.length*.45)continue;
     collect(left*cell,top*cell,Math.min(w-1,(right+1)*cell),Math.min(h-1,(bottom+1)*cell));
+  }
+  // A printed photo can be much lighter than a letter. Look for broad
+  // patches where even the lighter pixels are darker than nearby paper.
+  // Normal text has gaps between strokes and therefore a bright upper quartile.
+  const tileSize=9,tw=Math.floor(w/tileSize),th=Math.floor(h/tileSize);
+  const tones=new Uint8Array(tw*th),spread=new Uint8Array(tw*th),sample=new Uint8Array(25);
+  for(let y=0;y<th;y++)for(let x=0;x<tw;x++){
+    let count=0;
+    for(let j=0;j<tileSize;j+=2)for(let i=0;i<tileSize;i+=2)
+      sample[count++]=pixels[4*((y*tileSize+j)*w+x*tileSize+i)+1];
+    tones[y*tw+x]=sample.sort()[18];
+    spread[y*tw+x]=sample[18]-sample[2];
+  }
+  const photos=new Uint8Array(tones.length);
+  for(let y=1;y<th-1;y++)for(let x=1;x<tw-1;x++){
+    const p=y*tw+x;
+    if(spread[p]>50)continue;
+    let paper=0;
+    for(let j=-2;j<=2;j++)for(let i=-2;i<=2;i++){
+      if(x+i<0||x+i>=tw||y+j<0||y+j>=th)continue;
+      paper=Math.max(paper,tones[p+j*tw+i]);
+    }
+    if(paper-tones[p]>=6)photos[p]=1;
+  }
+  for(let n=0;n<photos.length;n++){
+    if(!photos[n])continue;
+    let size=1,left=tw,right=0,top=th,bottom=0;
+    queue[0]=n;photos[n]=0;
+    for(let i=0;i<size;i++){
+      const p=queue[i],x=p%tw,y=Math.floor(p/tw);
+      left=Math.min(left,x);right=Math.max(right,x);top=Math.min(top,y);bottom=Math.max(bottom,y);
+      for(const q of [p-1,p+1,p-tw,p+tw,p-tw-1,p-tw+1,p+tw-1,p+tw+1]){
+        if(!photos[q])continue;
+        queue[size++]=q;photos[q]=0;
+      }
+    }
+    const width=right-left+1,height=bottom-top+1;
+    if(width<5||height<5||width>tw*.88||height>th*.82||size<Math.max(20,(width+height)*1.25))continue;
+    collect(left*tileSize,top*tileSize,(right+1)*tileSize-1,(bottom+1)*tileSize-1);
   }
   const pad=Math.ceil(short*.009);
   const drawings=boxes.filter(b=>{

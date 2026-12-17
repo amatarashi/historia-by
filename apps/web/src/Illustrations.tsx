@@ -1,5 +1,6 @@
 import {useEffect,useRef,useState,type PointerEvent} from 'react';
 import {useQuery} from '@tanstack/react-query';
+import {readingText} from './sheet';
 import {Sheet} from './WhiteSheet';
 import {call} from './api';
 import {additionalFigures,type Figure} from './figures';
@@ -23,7 +24,7 @@ export function IllustratedText({text,figures,source,preview}:Props){
   const scan=useQuery({queryKey:['note-image',group,note,page,teacher],enabled:visible&&needsImage,staleTime:60000,
     gcTime:0,retry:false,queryFn:({signal})=>call<ScanPage>(teacher?'teacher.notePage':'student.notePage',{group,note,page},signal)});
   const [ratio,setRatio]=useState(.707);
-  const lines=(text??'').split(/\n+/).filter(line=>line.trim());
+  const lines=readingText(text??'').split(/\n+/).filter(line=>line.trim());
   const sorted=[...figures].sort((a,b)=>a.at-b.at||a.y-b.y||a.x-b.x);
   return <div ref={block} className="illustrated-copy">
     <div className="sheet-tools">
@@ -32,7 +33,7 @@ export function IllustratedText({text,figures,source,preview}:Props){
     </div>
     {scan.error&&<button className="btn secondary" onClick={()=>void scan.refetch()}>Загрузить страницу снова</button>}
     {showLayout?visible&&scan.data?<Sheet page={page} scan={scan.data}/>:<div className="sheet-layout"/>:
-    !figures.length?<p>{text}</p>:Array.from({length:lines.length+1},(_,i)=><div className="print-line" key={i}>
+    !figures.length?<p>{readingText(text??'')}</p>:Array.from({length:lines.length+1},(_,i)=><div className="print-line" key={i}>
       {sorted.filter(f=>Math.round(f.at*lines.length)===i).map((f,j)=>
         <figure key={j} className={'note-figure '+f.side} style={{width:f.w*100+'%',aspectRatio:String(ratio*f.w/f.h),marginLeft:f.side==='center'?f.x*100+'%':undefined}}>
           {visible&&scan.data&&<img alt={'Рисунок '+(sorted.indexOf(f)+1)}
