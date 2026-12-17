@@ -79,7 +79,7 @@ function drawFigure(ctx:CanvasRenderingContext2D,source:HTMLCanvasElement,f:Figu
         const delta=background-p[i+1];
         if(Math.abs(delta)<15)paper++;
         if(delta>25&&delta<background*.75)midtones++;
-        const alpha=Math.min(1,Math.max(0,(delta-14)/40));
+        const alpha=Math.min(1,Math.max(0,(delta-6)/18));
         for(let c=i;c<i+3;c++)p[c]=255+(p[c]-255)*alpha;
       }
     }

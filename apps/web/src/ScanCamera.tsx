@@ -70,7 +70,7 @@ export default function ScanCamera({save,close,count,recognize,pending}:Props){
           setStatus('Сохраняю лист…');
           await settings.current.save(frame,undefined,figures);
           if(!disposed){
-            setPreview(figures.length?'Выделено рисунков: '+figures.length:'Весь лист доступен в конспекте');
+            setPreview(figures.length?'Выделено рисунков: '+figures.length:'Рисунки не найдены. Их можно выделить в конспекте.');
             setStatus('Лист сохранён. Можно снимать следующий.');
             navigator.vibrate?.(50);
           }

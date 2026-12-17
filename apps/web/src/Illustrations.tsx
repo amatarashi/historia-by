@@ -6,11 +6,11 @@ import {findFigures,type Figure} from './figures';
 import type {ScanPage} from './useTranscripts';
 
 type Source={group:string;note:string;page:string;teacher?:boolean};
-type Props={text:string|null;figures:Figure[];source:Source};
+type Props={preview?:boolean;text:string|null;figures:Figure[];source:Source};
 
-export function IllustratedText({text,figures,source}:Props){
+export function IllustratedText({text,figures,source,preview}:Props){
   const block=useRef<HTMLDivElement>(null);
-  const [showLayout,setLayout]=useState(true);
+  const [showLayout,setLayout]=useState(!preview);
   const needsImage=showLayout||!!figures.length;
   const [visible,setVisible]=useState(false);
   useEffect(()=>{
@@ -28,7 +28,7 @@ export function IllustratedText({text,figures,source}:Props){
   return <div ref={block} className="illustrated-copy">
     <div className="sheet-tools">
       <span>{showLayout?'Белый лист':'Текст и рисунки'}</span>
-      {text&&<button type="button" onClick={()=>setLayout(!showLayout)}>{showLayout?'Показать текст':'Белый лист'}</button>}
+      {text&&!preview&&<button type="button" onClick={()=>setLayout(!showLayout)}>{showLayout?'Показать текст':'Белый лист'}</button>}
     </div>
     {scan.error&&<button className="btn secondary" onClick={()=>void scan.refetch()}>Загрузить страницу снова</button>}
     {showLayout?visible&&scan.data?<Sheet page={page} scan={scan.data}/>:<div className="sheet-layout"/>:
@@ -48,7 +48,7 @@ export function IllustratedText({text,figures,source}:Props){
 export function FigureEditor({scan,save,cancel}:{
   scan:ScanPage;save:(figures:Figure[])=>void;cancel:()=>void;
 }){
-  const [list,setList]=useState(scan.figures);
+  const [list,setList]=useState(scan.figures??[]);
   const original=useRef<HTMLImageElement>(null);
   const [detected,detect]=useState<number|null>(null);
   function autoSelect(){
@@ -87,7 +87,7 @@ export function FigureEditor({scan,save,cancel}:{
       if(box&&box.w>.02&&box.h>.02)setList([...list,box]);
       start.current=null;setBox(null);
     }} onPointerCancel={()=>{start.current=null;setBox(null);}}>
-      <img ref={original} draggable={false} alt="Разметка рисунков на странице" src={'data:image/jpeg;base64,'+scan.image}/>
+      <img ref={original} onLoad={()=>{if(!scan.figures?.length&&detected===null)autoSelect();}} draggable={false} alt="Разметка рисунков на странице" src={'data:image/jpeg;base64,'+scan.image}/>
       {(box?[...list,box]:list).map((f,i)=><span key={i} style={{top:f.y*100+'%',left:f.x*100+'%',width:f.w*100+'%',height:f.h*100+'%'}}><b>{i+1}</b></span>)}
     </div>
     {!list.length&&<button className="btn secondary" onClick={autoSelect}>Найти рисунки</button>}

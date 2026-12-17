@@ -69,7 +69,7 @@ export async function* readScans(files:File[],remaining:number){
       image.src=URL.createObjectURL(file);
       try{
         await image.decode();
-        yield {canvas:scanFrame(image,image.naturalWidth,image.naturalHeight),text:undefined};
+        yield {canvas:scanFrame(image,image.naturalWidth,image.naturalHeight,2800),text:undefined};
       }finally{ URL.revokeObjectURL(image.src); }
     }
   }
@@ -162,6 +162,95 @@ export class PageDetector {
   mark(){this.captured=this.patches;this.threshold=Math.max(.08,this.drift*1.55);this.changed=0;this.stable=0;}
 }
 
+// Fit a baseline to rows of print on a small preview, ignoring broad shadows.
+export function printAngle(frame:HTMLCanvasElement){
+  const preview=scanFrame(frame,frame.width,frame.height,900);
+  const {width:w,height:h}=preview;
+  const data=preview.getContext('2d')!.getImageData(0,0,w,h).data;
+  const points:number[]=[];
+  for(let y=Math.ceil(h*.09);y<h*.91;y++)for(let x=Math.ceil(w*.09);x<w*.91;x++){
+    const i=4*(y*w+x)+1;
+    if(data[i]<180&&data[i-4*w]-data[i]>42)points.push(x,y);
+  }
+  if(points.length<500)return 0;
+  const pad=Math.ceil(w*.16);
+  const histogram=new Uint32Array(h+2*pad);
+  function score(slope:number){
+    histogram.fill(0);
+    for(let i=0;i<points.length;i+=2)histogram[pad+Math.round(points[i+1]-slope*points[i])]++;
+    let total=0;
+    for(const n of histogram)total+=n*n;
+    return total;
+  }
+  const straight=score(0);
+  let best=straight,slope=0;
+  for(let n=-30;n<=30;n++){
+    const value=score(n*.005);
+    if(value>best){slope=n*.005;best=value;}
+  }
+  if(best<straight*1.14)return 0;
+  const coarse=slope;
+  for(let n=-4;n<=4;n++){
+    const value=score(coarse+n*.001);
+    if(value>best){slope=coarse+n*.001;best=value;}
+  }
+  return Math.atan(slope);
+}
+
+// Work only on the OCR copy. The master photo and diagram coordinates stay intact.
+export function straighten(frame:HTMLCanvasElement,angle:number){
+  const w=frame.width,h=frame.height;
+  const scale=Math.max(1,Math.min(2.2,2300/Math.max(w,h)));
+  if(!angle&&scale===1)return frame;
+  const canvas=document.createElement('canvas');
+  const sin=Math.abs(Math.sin(angle)),cos=Math.cos(angle);
+  canvas.width=Math.ceil((w*cos+h*sin)*scale);
+  canvas.height=Math.ceil((h*cos+w*sin)*scale);
+  const ctx=canvas.getContext('2d')!;
+  ctx.fillStyle='white';ctx.fillRect(0,0,canvas.width,canvas.height);
+  ctx.translate(canvas.width/2,canvas.height/2);
+  ctx.rotate(-angle);ctx.scale(scale,scale);
+  ctx.drawImage(frame,-w/2,-h/2);
+  return canvas;
+}
+
+// Mask an edge only when most sample rays agree on a straight transition
+// from a dark surface to light paper. Keep pages with uncertain borders intact.
+function maskDesk(data:Uint8ClampedArray,w:number,h:number){
+  for(const vertical of [true,false])for(const reverse of [true,false]){
+    const length=vertical?h:w,depth=vertical?w:h;
+    const index=(u:number,v:number)=>{
+      const x=reverse?depth-1-v:v;
+      return 4*(vertical?u*w+x:x*w+u);
+    };
+    const hits:{u:number;v:number}[]=[];
+    for(let n=0;n<41;n++){
+      const u=Math.floor(length*(.2+.6*n/40));
+      const outside=data[index(u,0)+1];
+      if(outside>160)continue;
+      for(let v=1;v<depth*.25;v++){
+        const i=index(u,v);
+        if(data[i+1]<Math.max(136,outside+35)||Math.abs(data[i]-data[i+2])>40)continue;
+        if(v>=3)hits.push({u,v});
+        break;
+      }
+    }
+    if(hits.length<32)continue;
+    const a=hits.reduce((s,p)=>s+p.u,0)/hits.length;
+    const b=hits.reduce((s,p)=>s+p.v,0)/hits.length;
+    const slope=hits.reduce((s,p)=>s+(p.u-a)*(p.v-b),0)/hits.reduce((s,p)=>s+(p.u-a)**2,0);
+    const edge=(u:number)=>Math.round(b+(u-a)*slope);
+    if(Math.abs(slope)>.2||hits.some(p=>Math.abs(p.v-edge(p.u))>Math.max(4,depth*.006)))continue;
+    for(let u=0;u<length;u++){
+      const end=Math.min(depth,edge(u)+2);
+      for(let v=0;v<end;v++){
+        const i=index(u,v);
+        data[i]=data[i+1]=data[i+2]=255;
+      }
+    }
+  }
+}
+
 // Normalise illumination for recognition.
 export function printedCopy(frame:HTMLCanvasElement){
   const {width:w,height:h}=frame;
@@ -171,6 +260,7 @@ export function printedCopy(frame:HTMLCanvasElement){
   ctx.drawImage(frame,0,0);
   const pixels=ctx.getImageData(0,0,w,h);
   const data=pixels.data;
+  maskDesk(data,w,h);
   // Estimate the paper colour from the bright pixels in each tile. A single
   // downsampled pixel could land on a letter and erase the text around it.
   const tile=48;

@@ -1,6 +1,6 @@
 import {wordBoxes} from './sheet';
 import {withoutFigures,type Figure} from './figures';
-import {printedCopy} from './scan';
+import {printedCopy,printAngle,straighten} from './scan';
 import {createWorker,OEM,PSM,type Worker} from 'tesseract.js';
 
 export async function makeReader(){
@@ -14,7 +14,9 @@ export async function makeReader(){
 }
 
 export async function readPrintedPage(reader:Worker,frame:HTMLCanvasElement,figures:Figure[]=[]){
-  const copy=printedCopy(withoutFigures(frame,figures));
+  const masked=withoutFigures(frame,figures);
+  const angle=printAngle(masked);
+  const copy=straighten(printedCopy(masked),angle);
   let width=copy.width,height=copy.height;
   const output={text:true,tsv:true};
   let best=(await reader.recognize(copy,{},output)).data;
@@ -39,6 +41,6 @@ export async function readPrintedPage(reader:Worker,frame:HTMLCanvasElement,figu
     }finally{await reader.setParameters({tessedit_pageseg_mode:PSM.AUTO});}
   }
   // Rotated TSV coordinates refer to a different canvas. Preserve ink in that case.
-  const boxes=best.rotateRadians?[]:wordBoxes(best.tsv,width,height);
+  const boxes=angle||best.rotateRadians?[]:wordBoxes(best.tsv,width,height);
   return {boxes,text:best.text.replace(/\u0000/g,'').trim(),confidence:best.confidence};
 }

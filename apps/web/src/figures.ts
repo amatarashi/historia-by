@@ -12,6 +12,7 @@ export function findFigures(source:HTMLCanvasElement):Figure[]{
   ctx.drawImage(source,0,0,w,h);
   const pixels=ctx.getImageData(0,0,w,h).data;
   const ink=new Uint8Array(w*h);
+  const outlines=new Uint8Array(w*h);
   const short=Math.min(w,h);
   const margin=1;
   // Local white estimate lets an unevenly lit sheet retain pencil and ink edges.
@@ -22,7 +23,33 @@ export function findFigures(source:HTMLCanvasElement):Figure[]{
       white=Math.max(white,pixels[(j*w+i)*4+1]);
     for(let j=y;j<bottom;j++)for(let i=x;i<right;i++){
       const n=j*w+i,k=n*4,r=pixels[k],g=pixels[k+1],b=pixels[k+2];
-      if((r+2*g+b)/4<Math.max(90,white-36)||Math.max(r,g,b)-Math.min(r,g,b)>45)ink[n]=1;
+      const contrast=Math.max(Math.abs(g-pixels[k-3]),Math.abs(g-pixels[k-4*w+1]));
+      if((r+2*g+b)/4<Math.max(90,white-36)||Math.max(r,g,b)-Math.min(r,g,b)>30)ink[n]=1;
+      if(contrast>15||(r+2*g+b)/4<white-22||Math.max(r,g,b)-Math.min(r,g,b)>32)outlines[n]=1;
+    }
+  }
+
+  // Recover long pale outlines and dashed borders without thickening the
+  // gaps between rows of small print. Require a clear strip beside the line.
+  const span=Math.max(22,Math.floor(short*.064));
+  const rules=new Uint8Array(w*h);
+  for(const step of [1,w]){
+    const across=step===1?w:1;
+    const length=step===1?w:h,lines=step===1?h:w;
+    for(let i=4;i<lines-4;i++){
+      const origin=i*across;
+      let hits=0,above=0,below=0;
+      for(let j=1;j<length-1;j++){
+        const p=origin+j*step;
+        hits+=outlines[p];above+=outlines[p-4*across];below+=outlines[p+4*across];
+        if(j>span){
+          const q=p-span*step;
+          hits-=outlines[q];above-=outlines[q-4*across];below-=outlines[q+4*across];
+        }
+        if(j<span||hits<span*.39)continue;
+        if(above+below>span*.10)continue;
+        rules[p-Math.floor(span/2)*step]=1;
+      }
     }
   }
 
@@ -41,26 +68,14 @@ export function findFigures(source:HTMLCanvasElement):Figure[]{
 
   // Connected strokes taller than ordinary print are picture candidates.
   const queue=new Int32Array(w*h);
+  // A halftone drawing may consist of hundreds of isolated marks. Group
+  // nearby small components on a coarse grid without joining ordinary words.
+  const cell=Math.max(6,Math.round(short*.016));
+  const cols=Math.ceil(w/cell),rows=Math.ceil(h/cell);
+  const texture=new Uint16Array(cols*rows);
+  const blocks=new Uint8Array(cols*rows);
   const boxes:Box[]=[];
-  const offsets=[-1,1,-w,w,-w-1,-w+1,w-1,w+1];
-  for(let n=0;n<ink.length;n++){
-    if(strokes[n]!==1)continue;
-    let left=w,right=0,top=h,bottom=0,size=1;
-    queue[0]=n;strokes[n]=2;
-    for(let a=0;a<size;a++){
-      const p=queue[a],x=p%w,y=Math.floor(p/w);
-      left=Math.min(x,left);right=Math.max(x,right);top=Math.min(y,top);bottom=Math.max(y,bottom);
-      for(const delta of offsets)if(strokes[p+delta]===1){strokes[p+delta]=2;queue[size++]=p+delta;}
-    }
-    const width=right-left+1,height=bottom-top+1;
-    if(height<short*.04||width<short*.024||size<short*.22)continue;
-    // A desk visible around a tilted page otherwise joins every text row.
-    const edge=left<=2||right>=w-3||top<=2||bottom>=h-3;
-    if(width*height>w*h*.82||width>w*.97||height>h*.97||
-      (edge&&(width>w*.65||height>h*.65))){
-      for(let i=0;i<size;i++)ink[queue[i]]=0;
-      continue;
-    }
+  function collect(left:number,top:number,right:number,bottom:number){
     const gap=Math.ceil(short*.027);
     for(let i=boxes.length-1;i>=0;i--){
       const b=boxes[i];
@@ -71,8 +86,60 @@ export function findFigures(source:HTMLCanvasElement):Figure[]{
     }
     boxes.push({left,top,right,bottom});
   }
+  const offsets=[-1,1,-w,w,-w-1,-w+1,w-1,w+1];
+  for(const mask of [strokes,rules])for(let n=0;n<ink.length;n++){
+    if(mask[n]!==1)continue;
+    let left=w,right=0,top=h,bottom=0,size=1;
+    queue[0]=n;mask[n]=2;
+    for(let a=0;a<size;a++){
+      const p=queue[a],x=p%w,y=Math.floor(p/w);
+      left=Math.min(x,left);right=Math.max(x,right);top=Math.min(y,top);bottom=Math.max(y,bottom);
+      for(const delta of offsets)if(mask[p+delta]===1){mask[p+delta]=2;queue[size++]=p+delta;}
+    }
+    const width=right-left+1,height=bottom-top+1;
+    if(mask===rules){
+      if(Math.max(width,height)>short*.065&&Math.max(width,height)<short*.8){
+        const ext=Math.floor(span*.45);
+        collect(Math.max(0,left-(width>height?ext:0)),Math.max(0,top-(width<height?ext:0)),
+          Math.min(w-1,right+(width>height?ext:0)),Math.min(h-1,bottom+(width<height?ext:0)));
+      }
+      continue;
+    }
+    const tile=Math.floor((top+bottom)/(2*cell))*cols+Math.floor((left+right)/(2*cell));
+    if(size>=3&&height<=cell*.64&&width<=cell*.64)texture[tile]++;
+    if(width>cell*1.6&&height<cell*1.8)blocks[tile]=1;
+    if(height<short*.04||width<short*.024||size<short*.22)continue;
+    // A desk visible around a tilted page otherwise joins every text row.
+    const edge=left<=2||right>=w-3||top<=2||bottom>=h-3;
+    if(width*height>w*h*.82||width>w*.97||height>h*.97||
+      (edge&&(width>w*.65||height>h*.65))){
+      for(let i=0;i<size;i++)ink[queue[i]]=0;
+      continue;
+    }
+    collect(left,top,right,bottom);
+  }
+  for(let n=0;n<texture.length;n++){
+    if(!texture[n]||blocks[n])continue;
+    let size=1,marks=0,left=cols,right=0,top=rows,bottom=0;
+    queue[0]=n;blocks[n]=1;
+    for(let i=0;i<size;i++){
+      const p=queue[i],x=p%cols,y=Math.floor(p/cols);
+      marks+=texture[p];
+      left=Math.min(left,x);right=Math.max(right,x);top=Math.min(top,y);bottom=Math.max(bottom,y);
+      for(const q of [p-1,p+1,p-cols,p+cols]){
+        if(!texture[q]||blocks[q]||Math.abs(q%cols-x)>1)continue;
+        queue[size++]=q;blocks[q]=1;
+      }
+    }
+    const area=(right-left+1)*(bottom-top+1);
+    if(right-left<4||bottom-top<4||marks<24||size<area*.46||area>texture.length*.45)continue;
+    collect(left*cell,top*cell,Math.min(w-1,(right+1)*cell),Math.min(h-1,(bottom+1)*cell));
+  }
   const pad=Math.ceil(short*.009);
-  const drawings=boxes.filter(b=>(b.right-b.left)*(b.bottom-b.top)>w*h*.003&&b.right-b.left>w*.05)
+  const drawings=boxes.filter(b=>{
+    const width=b.right-b.left,height=b.bottom-b.top;
+    return width*height>w*h*.003&&width*height<w*h*.82&&width>w*.05&&height>short*.035;
+  })
     .sort((a,b)=>a.top-b.top||a.left-b.left).slice(0,16);
   if(!drawings.length)return [];
   for(const b of drawings){

@@ -4,7 +4,7 @@ import {FigureEditor,IllustratedText} from './Illustrations';
 import {findFigures,type Figure} from './figures';
 import {useEffect,useRef,useState} from 'react';
 import {useQuery,useQueryClient} from '@tanstack/react-query';
-import {BookOpen,ChevronLeft,ChevronRight,FileUp,Plus,ScanLine,X} from 'lucide-react';
+import {BookOpen,Camera,ChevronLeft,ChevronRight,FileUp,Plus,ScanLine,X} from 'lucide-react';
 import {ApiError,call,telegram} from './api';
 import {compress,readScans} from './scan';
 import ScanCamera from './ScanCamera';
@@ -59,6 +59,7 @@ function Reader({group,teacher,initial,close}:Props&{initial:Note;close:()=>void
   const [index,show]=useState(0);
   const [drawing,draw]=useState(false);
   const [draft,setDraft]=useState<string|null>(null);
+  const [discovered,setDiscovered]=useState<Figure[]>([]);
   const text=useTranscripts(group,note,initial.unread??[]);
   const missing=text.unread.filter(id=>pages.includes(id));
   const [original,setOriginal]=useState(false);
@@ -118,6 +119,15 @@ function Reader({group,teacher,initial,close}:Props&{initial:Note;close:()=>void
       }
       throw err;
     }
+  }
+  function chooseFile(camera:boolean){
+    const input=files.current;
+    if(!input)return;
+    input.multiple=!camera;
+    input.accept=camera?'image/*':'image/*,application/pdf';
+    if(camera)input.setAttribute('capture','environment');
+    else input.removeAttribute('capture');
+    input.click();
   }
   async function upload(batch:File[]){
     if(!batch.length)return;
@@ -193,10 +203,21 @@ function Reader({group,teacher,initial,close}:Props&{initial:Note;close:()=>void
           await image.refetch();draw(false);
         }catch(err){setError(message(err));}finally{setBusy('');}
       }}/></fieldset>:draft!==null?<div className="editor">
+        {!!discovered.length&&image.data&&<>
+          <strong>Найдено рисунков — {discovered.length}. Они добавятся при сохранении.</strong>
+          <IllustratedText source={{group,note,page,teacher}} figures={discovered} text={draft} preview/>
+          <button type="button" className="btn secondary" onClick={()=>setDiscovered([])}>Оставить только текст</button>
+        </>}
         <label>Текст страницы<textarea rows={10} value={draft} maxLength={30000} onChange={e=>setDraft(e.target.value)}/></label>
         <div className="actions"><button className="btn accent" disabled={!!busy} onClick={async()=>{
           setBusy('Сохраняем…');setError('');
-          try{await text.store(page,draft.trim(),true);setDraft(null);}
+          try{
+            if(discovered.length){
+              await call('teacher.noteFigures',{group,note,page,figures:discovered});
+              await image.refetch();setDiscovered([]);
+            }
+            await text.store(page,draft.trim(),true);setDraft(null);
+          }
           catch(err){setError(message(err));}finally{setBusy('');}
         }}>Сохранить текст</button>
         <button className="btn secondary" disabled={!!busy} onClick={()=>setDraft(null)}>Отмена</button></div>
@@ -207,7 +228,8 @@ function Reader({group,teacher,initial,close}:Props&{initial:Note;close:()=>void
       </div>:<fieldset disabled={!!busy}>
         {editable&&pages.length<120&&<div className="actions">
           <button className="btn accent" onClick={()=>{setError('');setOriginal(false);text.warmUp();scan(true);}}><ScanLine size={19}/>Сканировать</button>
-          <button className="btn secondary" onClick={()=>files.current?.click()}><FileUp size={18}/>Фото или PDF</button>
+          <button className="btn secondary" onClick={()=>chooseFile(true)}><Camera size={18}/>Камера телефона</button>
+          <button className="btn secondary" onClick={()=>chooseFile(false)}><FileUp size={18}/>Фото или PDF</button>
           <input ref={files} hidden type="file" multiple accept="image/*,application/pdf" aria-label="Файлы конспекта"
             onChange={e=>{const batch=Array.from(e.target.files??[]);e.target.value='';void upload(batch);}}/>
         </div>}
@@ -227,21 +249,26 @@ function Reader({group,teacher,initial,close}:Props&{initial:Note;close:()=>void
           </div>
           {image.data&&<section className="transcript">
             <IllustratedText key={page} source={{group,note,page,teacher}} text={image.data.text} figures={image.data.figures??[]}/>
+            {editable&&!text.pending&&!image.data.figures?.length&&<p className="hint">Рисунки не найдены. Если на листе есть схема или карта, выделите её кнопкой «Добавить рисунок с листа».</p>}
             {editable&&!text.pending&&<small>Сверьте имена, даты и рисунки с оригиналом перед публикацией.</small>}
             {editable&&!text.pending&&<div className="actions">
               {missing.length>0&&<button className="btn secondary small" onClick={()=>text.enqueue(missing.map(page=>({page})))}>
                 Распознать страницы ({missing.length})</button>}
               <button className="btn secondary small" onClick={async()=>{
-                setError('');setBusy('Читаю сохранённый лист…');
+                setError('');setDiscovered([]);setBusy('Ищу рисунки и читаю текст…');
                 try{
                   const frame=await decodeScan(image.data.image);
-                  const result=await text.recognize(frame,image.data.figures??[]);
-                  if(result.text)setDraft(result.text);
+                  const found=image.data.figures?.length?[]:findFigures(frame);
+                  const result=await text.recognize(frame,found.length?found:image.data.figures??[]);
+                  if(result.text||found.length){
+                    setDiscovered(found);
+                    setDraft(result.text||image.data.text||'');
+                  }
                   else setError('Текст не найден. Проверьте оригинал и рамки рисунков.');
                 }catch(err){setError(message(err));}finally{setBusy('');}
               }}>Прочитать заново</button>
-              <button className="btn secondary small" onClick={()=>draw(true)}>Настроить рисунки</button>
-              <button className="btn secondary small" onClick={()=>setDraft(image.data.text??'')}>{image.data.text?'Исправить текст':'Ввести текст'}</button>
+              <button className="btn secondary small" onClick={()=>draw(true)}>{image.data.figures?.length?'Настроить рисунки':'Добавить рисунок с листа'}</button>
+              <button className="btn secondary small" onClick={()=>{setDiscovered([]);setDraft(image.data.text??'')}}>{image.data.text?'Исправить текст':'Ввести текст'}</button>
             </div>}
             <button type="button" className="subtle-link" aria-expanded={original} onClick={()=>setOriginal(!original)}>{original?'Скрыть оригинал':'Показать оригинал'}</button>
           </section>}
