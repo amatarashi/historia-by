@@ -33,16 +33,22 @@ for(const [width,height] of [[360,540],[600,800],[900,1200],[1200,900],[1240,175
         ctx.fillStyle='#111';ctx.fillRect(.1*w,.7*h,.8*w,3);
         ctx.fillRect(.48*w,.27*h,2,.43*h);
         ctx.fillText('∑ → Ж',w*.55,h*.94);
-        const rebuilt=composeSheet(source,boxes);
-        const out=rebuilt.getContext('2d').getImageData(0,0,w,h).data;
+        // These are the two regions selected by the teacher: chart and formula.
+        const figures=[{x:.09,y:.25,w:.82,h:.47,at:.67,side:'center'},
+          {x:.54,y:.865,w:.32,h:.09,at:1,side:'center'}];
+        const rebuilt=composeSheet(source,boxes,words.join('\n'),figures);
+        const W=rebuilt.width,H=rebuilt.height;
+        const out=rebuilt.getContext('2d').getImageData(0,0,W,H).data;
         const pixel=(x:number,y:number)=>{
-          const i=4*(Math.floor(y*h)*w+Math.floor(x*w));
+          const i=4*(Math.floor(y*H)*W+Math.floor(x*W));
           return Array.from(out.slice(i,i+3));
         };
         let unknown=0;
-        for(let y=Math.floor(h*.88);y<h*.95;y++)for(let x=Math.floor(w*.55);x<w*.8;x++)
-          if(out[4*(y*w+x)]<100)unknown++;
-        samples.push({lighting,white:pixel(.05,.5),corner:pixel(.005,.005),blue:pixel(.2,.4),red:pixel(.7,.5),
+        for(let y=Math.floor(H*.88);y<H*.95;y++)for(let x=Math.floor(W*.55);x<W*.8;x++)
+          if(out[4*(y*W+x)]<100)unknown++;
+        let black=0;
+        for(let i=0;i<Math.floor(.24*H)*W*4;i+=4)if(out[i]===0&&out[i+1]===0&&out[i+2]===0)black++;
+        samples.push({black,lighting,white:pixel(.05,.5),corner:pixel(.005,.005),blue:pixel(.2,.4),red:pixel(.7,.5),
           horizontal:pixel(.4,.7+1/h)[0],vertical:pixel(.48+1/w,.48)[0],
           unknown,reset:Number(rebuilt.dataset.typeset),newPage:rebuilt!==source,
           previous:Array.from(ctx.getImageData(0,0,1,1).data)});
@@ -50,6 +56,7 @@ for(const [width,height] of [[360,540],[600,800],[900,1200],[1200,900],[1240,175
       return samples;
     },{w:width,h:height});
     for(const row of results){
+      expect(row.black).toBeGreaterThan(50);
       expect(row.newPage).toBe(true);
       expect(row.reset,row.lighting).toBe(3);
       expect(row.white,row.lighting).toEqual([255,255,255]);
@@ -63,3 +70,37 @@ for(const [width,height] of [[360,540],[600,800],[900,1200],[1200,900],[1240,175
     }
   });
 }
+
+test('uses teacher corrections and never blends a dark photograph into the new page',async({page})=>{
+  await page.route('https://telegram.org/**',r=>r.abort());
+  await page.goto('/');
+  const result=await page.evaluate(async()=>{
+    const path='/apps/web/src/sheet.ts';
+    const {composeSheet}=await import(path);
+    const input=document.createElement('canvas');
+    input.width=720;input.height=980;
+    const paint=input.getContext('2d')!;
+    const calls:string[]=[];
+    const original=CanvasRenderingContext2D.prototype.fillText;
+    CanvasRenderingContext2D.prototype.fillText=function(text,x,y){
+      calls.push(text);
+      original.call(this,text,x,y);
+    };
+    try{
+      const positions=[[900,1400,300,120,'1666']];
+      const text='История Беларуси\nПолоцк впервые упоминается в 862 году.';
+      paint.fillStyle='#0a0908';paint.fillRect(0,0,720,980);
+      const first=composeSheet(input,positions,text,[]);
+      paint.fillStyle='#fff';paint.fillRect(0,0,720,980);
+      const second=composeSheet(input,positions,text,[]);
+      const same=first.toDataURL()===second.toDataURL();
+      const long=composeSheet(input,[],Array(95).fill('Беларусь').join('\n')+'\nЗаключение',[]);
+      return {same,calls,tall:long.height>first.height};
+    }finally{CanvasRenderingContext2D.prototype.fillText=original;}
+  });
+  expect(result.same).toBe(true);
+  expect(result.calls.join(' ')).toContain('в 862 году.');
+  expect(result.calls.join(' ')).not.toContain('1666');
+  expect(result.calls.at(-1)).toBe('Заключение');
+  expect(result.tall).toBe(true);
+});

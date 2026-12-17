@@ -1,3 +1,5 @@
+import type {Figure} from './figures';
+
 // Coordinates use ten-thousandths of the source dimensions, independent of JPEG resizing.
 export type PrintBox=[number,number,number,number,string];
 
@@ -17,140 +19,152 @@ export function wordBoxes(tsv:string|null,width:number,height:number):PrintBox[]
   return result;
 }
 
-// Estimate paper colour on a coarse grid. Interpolate between tiles so a
-// shadow crossing several lines doesn't leave a checkerboard on the new page.
-function paperLevels(data:Uint8ClampedArray,w:number,h:number){
-  const step=Math.max(24,Math.round(Math.min(w,h)/22));
-  const cols=Math.ceil(w/step),rows=Math.ceil(h/step);
-  const levels=new Float32Array(cols*rows);
-  const bins=new Uint32Array(256);
-  for(let j=0;j<rows;j++)for(let i=0;i<cols;i++){
-    bins.fill(0);
-    let count=0;
-    for(let y=j*step;y<Math.min(h,(j+1)*step);y+=3)
-      for(let x=i*step;x<Math.min(w,(i+1)*step);x+=3){
-        bins[data[(y*w+x)*4+1]]++;count++;
+// The transcript is authoritative, including edits and low-confidence words.
+// OCR boxes guide placement only. No pixels from the photographed text are copied.
+function lineHints(lines:string[],boxes:PrintBox[]){
+  const normal=(s:string)=>s.toLowerCase().replace(/[^\p{L}\p{N}]/gu,'');
+  let cursor=0;
+  return lines.map(line=>{
+    const key=normal(line);
+    if(!key)return;
+    const matches:PrintBox[]=[];
+    let at=0;
+    for(let i=cursor;i<Math.min(boxes.length,cursor+8);i++){
+      const box=boxes[i],token=normal(box[4]);
+      if(!token)continue;
+      const start=key.indexOf(token,at);
+      if(start<0){
+        if(matches.length)break;
+        continue;
       }
-    let level=255,left=count*.12;
-    while(level>135&&(left-=bins[level])>0)level--;
-    levels[j*cols+i]=level;
-  }
-  const line=new Float32Array(cols);
-  return (y:number)=>{
-    const row=Math.min(rows-1,Math.max(0,y/step-.5)),j=Math.floor(row);
-    for(let i=0;i<cols;i++)line[i]=levels[j*cols+i]*(1-row+j)+levels[Math.min(rows-1,j+1)*cols+i]*(row-j);
-    return (x:number)=>{
-      const col=Math.min(cols-1,Math.max(0,x/step-.5)),i=Math.floor(col);
-      return line[i]*(1-col+i)+line[Math.min(cols-1,i+1)]*(col-i);
+      at=start+token.length;
+      cursor=i+1;matches.push(box);
+      if(at===key.length)break;
+    }
+    if(!matches.length)return;
+    return {
+      y:Math.min(...matches.map(b=>b[1]))/10000,
+      height:Math.max(...matches.map(b=>b[3]))/10000,
     };
+  });
+}
+
+// Sample the paper only along the perimeter of each selected drawing.
+// Preserve coloured pixels and continuous-tone images, including grey photos.
+function drawFigure(ctx:CanvasRenderingContext2D,source:HTMLCanvasElement,f:Figure,w:number,h:number){
+  const cut=document.createElement('canvas');
+  const width=cut.width=Math.max(1,Math.round(f.w*source.width));
+  const height=cut.height=Math.max(1,Math.round(f.h*source.height));
+  const crop=cut.getContext('2d')!;
+  crop.drawImage(source,f.x*source.width,f.y*source.height,f.w*source.width,f.h*source.height,0,0,width,height);
+  const image=crop.getImageData(0,0,width,height),p=image.data;
+  const corner=(x:number,y:number)=>{
+    const values:number[]=[];
+    for(let i=0;i<5;i++)for(let j=0;j<5;j++){
+      const n=4*(Math.floor((y?1-.006*i-.001:.006*i+.001)*height)*width+
+        Math.floor((x?1-.006*j-.001:.006*j+.001)*width));
+      if(Math.max(p[n],p[n+1],p[n+2])-Math.min(p[n],p[n+1],p[n+2])<=24)values.push(p[n+1]);
+    }
+    return values.length>=18?values.sort((a,b)=>a-b)[Math.floor(values.length/2)]:0;
   };
-}
-
-// Fit each outer paper edge from many scan lines. Require a consistent
-// transition from dark desk to pale paper so inner frames aren't trimmed.
-function paperEdge(data:Uint8ClampedArray,w:number,h:number,vertical:boolean,reverse:boolean){
-  const length=vertical?h:w,depth=vertical?w:h;
-  const samples:{along:number;distance:number}[]=[];
-  for(let n=0;n<41;n++){
-    const along=Math.floor(length*(.16+.68*n/40));
-    let dark=0;
-    for(let d=0;d<depth*.19;d++){
-      const cross=reverse?depth-1-d:d;
-      const i=4*(vertical?along*w+cross:cross*w+along);
-      if(data[i+1]<112)dark++;
-      if(data[i+1]>147&&Math.max(data[i],data[i+1],data[i+2])-Math.min(data[i],data[i+1],data[i+2])<36){
-        if(d>depth*.012&&dark>d*.72)samples.push({along,distance:d});
-        break;
+  const tl=corner(0,0),tr=corner(1,0),bl=corner(0,1),br=corner(1,1);
+  if(Math.min(tl,tr,bl,br)>130){
+    let paper=0,midtones=0;
+    for(let y=0;y<height;y++){
+      const l=tl+(bl-tl)*y/height,r=tr+(br-tr)*y/height;
+      for(let x=0;x<width;x++){
+        const i=(y*width+x)*4;
+        if(Math.max(p[i],p[i+1],p[i+2])-Math.min(p[i],p[i+1],p[i+2])>24)continue;
+        const background=l+(r-l)*x/width;
+        const delta=background-p[i+1];
+        if(Math.abs(delta)<15)paper++;
+        if(delta>25&&delta<background*.75)midtones++;
+        const alpha=Math.min(1,Math.max(0,(delta-14)/40));
+        for(let c=i;c<i+3;c++)p[c]=255+(p[c]-255)*alpha;
       }
     }
+    if(paper>width*height*.22&&midtones<width*height*.2)crop.putImageData(image,0,0);
   }
-  if(samples.length<32)return null;
-  const x=samples.reduce((s,p)=>s+p.along,0)/samples.length;
-  const y=samples.reduce((s,p)=>s+p.distance,0)/samples.length;
-  const slope=samples.reduce((s,p)=>s+(p.along-x)*(p.distance-y),0)/
-    samples.reduce((s,p)=>s+(p.along-x)**2,0);
-  const at=(i:number)=>Math.round(y+slope*(i-x))+1;
-  if(samples.some(p=>Math.abs(p.distance-at(p.along))>Math.max(4,depth*.006)))return null;
-  return at;
+  ctx.drawImage(cut,f.x*w,f.y*h,f.w*w,f.h*h);
+  cut.width=0;
 }
 
-// A new white sheet with a layer of extracted ink. Unknown scripts, diagrams,
-// rules, symbols and low-confidence words stay at their original coordinates.
-export function composeSheet(source:HTMLCanvasElement,boxes:PrintBox[]){
-  const {width:w,height:h}=source;
+// Work in a fixed page grid. Font sizes and aspect ratios never depend on the
+// size of an individual glyph in the photograph.
+export function composeSheet(source:HTMLCanvasElement,boxes:PrintBox[],text:string,figures:Figure[]){
   const canvas=document.createElement('canvas');
-  canvas.width=w;canvas.height=h;
+  const w=1440,h=Math.round(w*Math.min(2,Math.max(.7,source.height/source.width)));
   const ctx=canvas.getContext('2d')!;
-  const raw=source.getContext('2d')!.getImageData(0,0,w,h).data;
-  const layer=ctx.createImageData(w,h),pixels=layer.data;
-  const levels=paperLevels(raw,w,h);
-  const left=paperEdge(raw,w,h,true,false),right=paperEdge(raw,w,h,true,true);
-  const top=paperEdge(raw,w,h,false,false),bottom=paperEdge(raw,w,h,false,true);
-  const bordered=[left,right,top,bottom].filter(Boolean).length>=3;
-  // A warm lamp shifts both paper and ink. Estimate the tint of blank
-  // margins separately at the left and right instead of stripping pale colours.
-  function tintAt(x:number){
-    const reds:number[]=[],blues:number[]=[];
-    for(let n=0;n<51;n++){
-      const i=4*(Math.floor((.1+.8*n/50)*h)*w+x),g=raw[i+1];
-      if(g<135||Math.abs(raw[i]-raw[i+2])>65)continue;
-      reds.push(raw[i]-g);blues.push(raw[i+2]-g);
+  const margin=82;
+  const lines=text.split(/\n+/).map(s=>s.trim().replace(/\s+/g,' ')).filter(Boolean);
+  const hints=lineHints(lines,boxes);
+  const base=Math.min(39,Math.max(27,Math.floor((h-2*margin)/Math.max(1,lines.length)/1.44)));
+  const drawings=figures.map(f=>({...f,x:f.x*w,y:f.y*h,w:f.w*w,h:f.h*h,
+    before:Math.round(f.at*lines.length)})).sort((a,b)=>a.y-b.y);
+  const runs:{x:number;y:number;value:string;font:string}[]=[];
+  let y=margin;
+  const family='Arial, sans-serif';
+  for(let i=0;i<lines.length;i++){
+    const hint=hints[i];
+    const title=i===0&&lines[i].length<=56;
+    const heading=title||(!/[.!?,;]$/.test(lines[i])&&lines[i].length<44&&(lines[i].length<23||!!hint&&hint.height*h>base*.94));
+    const size=title?Math.round(base*1.38):heading?Math.round(base*1.1):base;
+    const font=(heading?'bold ':'')+size+'px '+family;
+    ctx.font=font;
+    const step=Math.ceil(size*1.4);
+    if(hint)y=Math.max(y,Math.min(hint.y*h-size*.35,y+h*.13));
+    if(!hint&&heading&&!title)y+=base*.65;
+    for(const f of drawings){
+      if(!hint&&heading&&f.before===i+1&&f.side==='center')y=Math.max(y,f.y-step-24);
+      if(f.before===i&&f.side==='center')y=Math.max(y,f.y+f.h+24);
     }
-    const median=(a:number[])=>a.sort((a,b)=>a-b)[Math.floor(a.length/2)]??0;
-    return [median(reds),median(blues)];
-  }
-  const [lr,lb]=tintAt(Math.min(w-1,(bordered?left?.(h/2)??0:0)+Math.floor(.04*w)));
-  const [rr,rb]=tintAt(Math.max(0,w-1-(bordered?right?.(h/2)??0:0)-Math.floor(.04*w)));
-  pixels.fill(255);
-  for(let y=0;y<h;y++){
-    const paper=levels(y);
-    for(let x=0;x<w;x++){
-      if(bordered&&(x<(left?.(y)??0)||x>=w-(right?.(y)??0)||y<(top?.(x)??0)||y>=h-(bottom?.(x)??0)))continue;
-      const i=(y*w+x)*4;
-      const r=raw[i],g=raw[i+1],b=raw[i+2];
-      const gray=(r+2*g+b)/4,colour=Math.max(r,g,b)-Math.min(r,g,b);
-      const bg=paper(x);
-      const tint=Math.abs(r-g-lr-(rr-lr)*x/w)+Math.abs(b-g-lb-(rb-lb)*x/w);
-      if(colour>20&&tint>16){
-        pixels[i]=r;pixels[i+1]=g;pixels[i+2]=b;
-      }else if(gray<bg-13){
-        const ink=Math.max(0,(gray*255/bg-240)*1.28+252);
-        pixels[i]=pixels[i+1]=pixels[i+2]=ink;
+    const words=lines[i].split(' ');
+    let start=0;
+    while(start<words.length){
+      let left=margin,right=w-margin;
+      // Keep space for illustrations beside a paragraph. If the remaining
+      // column is too narrow, continue below the drawing.
+      let below=y;
+      for(const f of drawings){
+        if(y+size<=f.y-8||y>=f.y+f.h+16)continue;
+        if(f.side==='left')left=Math.max(left,f.x+f.w+28);
+        else if(f.side==='right')right=Math.min(right,f.x-28);
+        else below=Math.max(below,f.y+f.h+24);
+        if(right-left<w*.33)below=Math.max(below,f.y+f.h+24);
       }
-    }
-  }
-  ctx.putImageData(layer,0,0);
-  ctx.font='100px Georgia, serif';
-  let typeset=0;
-  for(const [left,top,width,height,word] of boxes){
-    const x=Math.round(left*w/10000),y=Math.round(top*h/10000);
-    const bw=Math.round(width*w/10000),bh=Math.round(height*h/10000);
-    if(bh<5||bw<3||x<1||y<1||x+bw>=w||y+bh>=h)continue;
-    // Never paint a white rectangle over coloured ink, a table rule or a photo.
-    let dark=0,tinted=0,crossing=0;
-    let minX=x+bw,minY=y+bh,maxX=x,maxY=y;
-    for(let v=y-1;v<=y+bh;v++)for(let u=x-1;u<=x+bw;u++){
-      const i=(v*w+u)*4;
-      if(pixels[i+1]<160){
-        dark++;
-        minX=Math.min(minX,u);maxX=Math.max(maxX,u);
-        minY=Math.min(minY,v);maxY=Math.max(maxY,v);
-        if(v===y-1||v===y+bh||u===x-1||u===x+bw)crossing++;
+      if(below>y){y=below;continue;}
+      let line='';
+      while(start<words.length){
+        const next=line?line+' '+words[start]:words[start];
+        if(ctx.measureText(next).width>right-left)break;
+        line=next;start++;
       }
-      if(pixels[i]!==pixels[i+1]||pixels[i]!==pixels[i+2])tinted++;
+      if(!line){
+        const chars=Array.from(words[start]);
+        let n=1;
+        while(n<chars.length&&ctx.measureText(chars.slice(0,n+1).join('')).width<=right-left)n++;
+        line=chars.slice(0,n).join('');
+        words[start]=chars.slice(n).join('');
+        if(!words[start])start++;
+      }
+      runs.push({x:left,y,value:line,font});
+      y+=step;
     }
-    if(dark<bw*bh*.035||dark>bw*bh*.55||tinted>bw*bh*.04||crossing>(bw+bh)*.08)continue;
-    // OCR boxes sometimes include extra space under the last word of a line.
-    // Fit the font to the actual ink instead of stretching it to that padding.
-    const m=ctx.measureText(word);
-    const sx=(maxX-minX+1)/(m.actualBoundingBoxLeft+m.actualBoundingBoxRight);
-    const sy=(maxY-minY+1)/(m.actualBoundingBoxAscent+m.actualBoundingBoxDescent);
-    if(!(sx/sy>.65&&sx/sy<1.6))continue;
-    ctx.fillStyle='white';ctx.fillRect(x-1,y-1,bw+2,bh+2);
-    ctx.save();ctx.translate(minX,minY);ctx.scale(sx,sy);
-    ctx.fillStyle='#171715';ctx.fillText(word,m.actualBoundingBoxLeft,m.actualBoundingBoxAscent);
-    ctx.restore();typeset++;
+    if(heading)y+=12;
   }
-  canvas.dataset.typeset=String(typeset);
+  // Extend long transcripts rather than squeezing or cutting their last lines.
+  const height=Math.ceil(Math.max(h,y+margin));
+  const scale=Math.min(1,12000/height,Math.sqrt(15000000/(height*w)));
+  canvas.width=Math.ceil(w*scale);canvas.height=Math.ceil(height*scale);
+  ctx.scale(scale,scale);
+  ctx.fillStyle='#fff';ctx.fillRect(0,0,w+2,height+2);
+  ctx.imageSmoothingQuality='high';
+  for(const f of figures)drawFigure(ctx,source,f,w,h);
+  ctx.fillStyle='#000';ctx.textBaseline='top';
+  for(const run of runs){
+    ctx.font=run.font;
+    ctx.fillText(run.value,run.x,run.y);
+  }
+  canvas.dataset.typeset=String(text.match(/\S+/g)?.length??0);
   return canvas;
 }

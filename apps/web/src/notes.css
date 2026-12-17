@@ -70,13 +70,13 @@ body:has(.note-reader[open]) { overflow:hidden }
   background:#f2eee6; border:0; border-radius:9px; color:#49351e;
   font:inherit; padding:10px 12px; cursor:pointer;
 }
-.illustrated-copy .sheet-layout:empty { aspect-ratio: .707; background:#f8f7f4 }
+.illustrated-copy .sheet-layout:empty:not(.pending) { aspect-ratio: .707; background:#f8f7f4 }
 .sheet-layout canvas { display:block; width:100%; height:auto }
 .illustrated-copy > p { margin:0 }
 .illustrated-copy .note-figure { background:white }
 
 .sheet-layout { overflow:auto; max-height:76dvh; background:white }
-.sheet-layout.enlarged canvas { width:220%; max-width:none }
+.sheet-layout.enlarged canvas { width:max(220%,680px); max-width:none }
 .illustrated-copy .sheet-actions { margin:12px 0 0; padding:8px 0 0; border-top:1px solid #e6e2d9; border-bottom:none }
 .sheet-actions button:disabled { opacity:.5 }
 .illustrated-copy small { display:block; font:13px/1.5 system-ui,sans-serif; color:#655c50 }

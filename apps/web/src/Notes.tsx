@@ -236,7 +236,7 @@ function Reader({group,teacher,initial,close}:Props&{initial:Note;close:()=>void
                 try{
                   const frame=await decodeScan(image.data.image);
                   const result=await text.recognize(frame,image.data.figures??[]);
-                  if(result.text){text.positions.set(page,result.boxes);setDraft(result.text);}
+                  if(result.text)setDraft(result.text);
                   else setError('Текст не найден. Проверьте оригинал и рамки рисунков.');
                 }catch(err){setError(message(err));}finally{setBusy('');}
               }}>Прочитать заново</button>
