@@ -120,6 +120,7 @@ test('developer grants the teacher role and the teacher receives an invited lear
       },50);
     });
     await modal.getByText('Сканировать').click();
+    await modal.getByLabel('Автосъёмка после остановки').check();
     await expect(modal.getByRole('status')).toContainText('Возможен блик',{timeout:8000});
     await expect(modal.getByRole('status')).toContainText('Страниц 0');
     await teacherPage.evaluate(()=>{document.body.dataset.tilted='yes';});

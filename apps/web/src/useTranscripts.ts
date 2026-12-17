@@ -1,11 +1,21 @@
-import {withoutFigures,type Figure} from './figures';
+import type {Figure} from './figures';
 import {useEffect,useRef,useState} from 'react';
 import {useQueryClient} from '@tanstack/react-query';
 import type {Worker} from 'tesseract.js';
 import {call} from './api';
 
 export type ScanPage={figures:Figure[];image:string;text:string|null};
-type Job={page:string;figures?:Figure[];image?:string;text?:string};
+type Job={page:string;frame?:HTMLCanvasElement;figures?:Figure[];image?:string;text?:string};
+export async function decodeScan(image:string){
+  const original=new Image();
+  original.src='data:image/jpeg;base64,'+image;
+  await original.decode();
+  const frame=document.createElement('canvas');
+  frame.width=original.naturalWidth;frame.height=original.naturalHeight;
+  frame.getContext('2d')!.drawImage(original,0,0);
+  return frame;
+}
+
 export function useTranscripts(group:string,note:string,initial:string[]){
   const cache=useQueryClient();
   const [unread,setUnread]=useState(initial);
@@ -23,7 +33,12 @@ export function useTranscripts(group:string,note:string,initial:string[]){
     if(!cache.getQueryData(key))void cache.invalidateQueries({queryKey:key});
   }
 
-  async function recognize(frame:HTMLCanvasElement){
+  function warmUp(){
+    const loading=worker.current??=import('./ocr').then(m=>m.makeReader());
+    void loading.catch(()=>{if(worker.current===loading)worker.current=null;});
+  }
+
+  async function recognize(frame:HTMLCanvasElement,figures:Figure[]){
     const ocr=await import('./ocr');
     worker.current??=ocr.makeReader();
     let timer:number|undefined;
@@ -31,7 +46,7 @@ export function useTranscripts(group:string,note:string,initial:string[]){
       const timeout=new Promise<never>((_,reject)=>{
         timer=window.setTimeout(()=>reject(Error('timeout')),90000);
       });
-      return await Promise.race([worker.current.then(w=>ocr.readPrintedPage(w,frame)),timeout]);
+      return await Promise.race([worker.current.then(w=>ocr.readPrintedPage(w,frame,figures)),timeout]);
     }catch{
       void worker.current?.then(w=>w.terminate(),()=>{});
       worker.current=null;
@@ -41,7 +56,8 @@ export function useTranscripts(group:string,note:string,initial:string[]){
 
   function enqueue(jobs:Job[]){
     warn('');
-    setQueue(list=>list.concat(jobs));
+    // Keep only the active page and the next one at camera resolution.
+    setQueue(list=>list.concat(jobs.map((job,i)=>list.length+i<2?job:{...job,frame:undefined})));
   }
 
   useEffect(()=>()=>{void worker.current?.then(w=>w.terminate(),()=>{});},[]);
@@ -61,22 +77,18 @@ export function useTranscripts(group:string,note:string,initial:string[]){
           return;
         }
         const {image,figures}=saved??current;
-        worker.current??=import('./ocr').then(m=>m.makeReader());
+        const ocr=await import('./ocr');
+        if(cancelled)return;
+        worker.current??=ocr.makeReader();
+        if(!current.frame&&!image)throw Error('Снимок страницы недоступен.');
+        const frame=current.frame??await decodeScan(image!);
         const reader=await worker.current;
         if(cancelled)return;
-        const src='data:image/jpeg;base64,'+image;
-        let input:string|HTMLCanvasElement=src;
-        if(figures?.length){
-          const original=new Image();
-          original.src=src;
-          await original.decode();
-          const canvas=document.createElement('canvas');
-          canvas.width=original.naturalWidth;canvas.height=original.naturalHeight;
-          canvas.getContext('2d')!.drawImage(original,0,0);
-          input=withoutFigures(canvas,figures);
+        const result=await ocr.readPrintedPage(reader,frame,figures??[]);
+        text=result.text;
+        if(!cancelled&&(result.confidence<55||text.replace(/[^а-яёіўa-z0-9]/gi,'').length<8)){
+          warn('Мало читаемого текста. Сверьте страницу с листом перед публикацией.');
         }
-        const result=await reader.recognize(input);
-        text=result.data.text.replace(/\u0000/g,'').trim();
       }
       if(!cancelled)await store(page,text);
     }
@@ -96,5 +108,5 @@ export function useTranscripts(group:string,note:string,initial:string[]){
     },fail);
     return ()=>{cancelled=true;window.clearTimeout(timer);};
   },[current,group,note]);
-  return {unread,recognize,enqueue,pending:queue.length,warning,store};
+  return {unread,warmUp,recognize,enqueue,pending:queue.length,warning,store};
 }

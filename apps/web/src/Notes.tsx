@@ -6,7 +6,7 @@ import {BookOpen,ChevronLeft,ChevronRight,FileUp,Plus,ScanLine,X} from 'lucide-r
 import {ApiError,call,telegram} from './api';
 import {compress,readScans} from './scan';
 import ScanCamera from './ScanCamera';
-import {useTranscripts,type ScanPage} from './useTranscripts';
+import {decodeScan,useTranscripts,type ScanPage} from './useTranscripts';
 import './notes.css';
 
 type Note={id:string;title:string;published:boolean;pages:string[];unread?:string[]};
@@ -59,6 +59,7 @@ function Reader({group,teacher,initial,close}:Props&{initial:Note;close:()=>void
   const [draft,setDraft]=useState<string|null>(null);
   const text=useTranscripts(group,note,initial.unread??[]);
   const missing=text.unread.filter(id=>pages.includes(id));
+  const [original,setOriginal]=useState(false);
   const [zoom,setZoom]=useState(false);
   const [reading,read]=useState(initial.published);
   const [camera,scan]=useState(false);
@@ -84,7 +85,7 @@ function Reader({group,teacher,initial,close}:Props&{initial:Note;close:()=>void
     window.addEventListener('beforeunload',warn);
     return ()=>window.removeEventListener('beforeunload',warn);
   },[protect]);
-  const image=useQuery({queryKey:['note-image',group,note,page,teacher],enabled:!!page&&!camera&&!busy&&!reading,
+  const image=useQuery({queryKey:['note-image',group,note,page,teacher],enabled:!!page&&!camera&&!busy&&(!reading||!!text.pending),
     gcTime:0,retry:false,queryFn:({signal})=>call<ScanPage>(teacher?'teacher.notePage':'student.notePage',{group,note,page},signal)});
   useEffect(()=>{
     const modal=dialog.current!;
@@ -101,7 +102,7 @@ function Reader({group,teacher,initial,close}:Props&{initial:Note;close:()=>void
     // The server deduplicates by page UUID, including when a response was lost.
     const send=async()=>{
       await call('teacher.noteAdd',{group,note,page:id,image:jpeg,figures,text:inline?extracted:undefined});
-      if(!inline)text.enqueue([{page:id,image:jpeg,figures,text:extracted}]);
+      if(!inline)text.enqueue([{page:id,image:jpeg,figures,text:extracted,frame:canvas}]);
       setPages(previous=>[...previous,id]);
       setRetryPage(null);
       if(pages.length===119){scan(false);show(119);read(true);}
@@ -118,7 +119,7 @@ function Reader({group,teacher,initial,close}:Props&{initial:Note;close:()=>void
   async function upload(batch:File[]){
     if(!batch.length)return;
     if(batch.length>120-pages.length){setError('Слишком много файлов. Свободных страниц — '+(120-pages.length)+'.');return;}
-    read(false);
+    read(false);setOriginal(false);
     pendingFiles.current=readScans(batch,120-pages.length);
     await continueUpload(pages.length);
   }
@@ -172,7 +173,7 @@ function Reader({group,teacher,initial,close}:Props&{initial:Note;close:()=>void
       {!camera&&<button className="circle" aria-label="Закрыть конспект" disabled={!!busy} onClick={exit}><X/></button>}</header>
     {text.pending>0&&<p className="hint" aria-live="polite">Распознаём текст · осталось страниц {text.pending}</p>}
     {text.warning&&<p role="alert">{text.warning}</p>}
-    {camera&&pages.length<120?<ScanCamera recognize={text.recognize} count={pages.length} save={save} close={()=>{scan(false);show(Math.max(0,pages.length-1));read(pages.length>0);}}/>:<>
+    {camera&&pages.length<120?<ScanCamera pending={text.pending} recognize={text.recognize} count={pages.length} save={save} close={()=>{scan(false);show(Math.max(0,pages.length-1));read(pages.length>0&&!text.pending);}}/>:<>
       {busy&&<div role="status">{busy} {busy.startsWith('Сохраняем страницу')&&<button className="btn secondary" onClick={()=>{stopped.current=true;}}>Остановить</button>}</div>}
       {error&&<p role="alert">{error}</p>}
       {retryPage?<div className="editor">
@@ -202,7 +203,7 @@ function Reader({group,teacher,initial,close}:Props&{initial:Note;close:()=>void
           <button className="btn accent" onClick={()=>void (remove==='note'?update('teacher.noteDelete'):update('teacher.noteEdit',0))}>Да, удалить</button></div>
       </div>:<fieldset disabled={!!busy}>
         {editable&&pages.length<120&&<div className="actions">
-          <button className="btn accent" disabled={!!text.pending} onClick={()=>{setError('');scan(true);}}><ScanLine size={19}/>Сканировать</button>
+          <button className="btn accent" onClick={()=>{setError('');setOriginal(false);text.warmUp();scan(true);}}><ScanLine size={19}/>Сканировать</button>
           <button className="btn secondary" onClick={()=>files.current?.click()}><FileUp size={18}/>Фото или PDF</button>
           <input ref={files} hidden type="file" multiple accept="image/*,application/pdf" aria-label="Файлы конспекта"
             onChange={e=>{const batch=Array.from(e.target.files??[]);e.target.value='';void upload(batch);}}/>
@@ -214,7 +215,7 @@ function Reader({group,teacher,initial,close}:Props&{initial:Note;close:()=>void
           </div>
           {reading&&!text.pending&&!busy?<FullNote group={group} teacher={teacher} note={note} open={id=>{
             const position=pages.indexOf(id);
-            if(position>=0){show(position);read(false);}
+            if(position>=0){setOriginal(true);show(position);read(false);}
           }}/>:<>
           <div className="note-pager">
             <button className="circle" disabled={!index} aria-label="Предыдущая страница" onClick={()=>show(index-1)}><ChevronLeft/></button>
@@ -222,17 +223,26 @@ function Reader({group,teacher,initial,close}:Props&{initial:Note;close:()=>void
             <button className="circle" disabled={index>=pages.length-1} aria-label="Следующая страница" onClick={()=>show(index+1)}><ChevronRight/></button>
           </div>
           {image.data&&<section className="transcript">
-            {image.data.text||image.data.figures?.length?<><h3>Содержание страницы</h3>{editable&&<small>Сверьте имена и даты с оригиналом перед публикацией.</small>}<IllustratedText source={{group,note,page,teacher}} text={image.data.text} figures={image.data.figures??[]}/></>:
-              editable&&!text.pending&&<p className="hint">{image.data.text===null?'Текст ещё не распознан.':'Печатный текст не найден.'}</p>}
+            <IllustratedText key={page} source={{group,note,page,teacher}} text={image.data.text} figures={image.data.figures??[]}/>
+            {editable&&!text.pending&&<small>Сверьте имена, даты и рисунки с оригиналом перед публикацией.</small>}
             {editable&&!text.pending&&<div className="actions">
               {missing.length>0&&<button className="btn secondary small" onClick={()=>text.enqueue(missing.map(page=>({page})))}>
                 Распознать страницы ({missing.length})</button>}
+              <button className="btn secondary small" onClick={async()=>{
+                setError('');setBusy('Читаю сохранённый лист…');
+                try{
+                  const frame=await decodeScan(image.data.image);
+                  const result=await text.recognize(frame,image.data.figures??[]);
+                  if(result.text)setDraft(result.text);
+                  else setError('Текст не найден. Проверьте оригинал и рамки рисунков.');
+                }catch(err){setError(message(err));}finally{setBusy('');}
+              }}>Прочитать заново</button>
               <button className="btn secondary small" onClick={()=>draw(true)}>Настроить рисунки</button>
               <button className="btn secondary small" onClick={()=>setDraft(image.data.text??'')}>{image.data.text?'Исправить текст':'Ввести текст'}</button>
             </div>}
-            {image.data.text&&<h3>Оригинал с иллюстрациями</h3>}
+            <button type="button" className="subtle-link" aria-expanded={original} onClick={()=>setOriginal(!original)}>{original?'Скрыть оригинал':'Показать оригинал'}</button>
           </section>}
-          <div className="note-paper" key={page}>
+          <div className="note-paper" key={page} hidden={!!image.data&&!original}>
             {image.error?<div><p role="alert">{message(image.error)}</p><button className="btn secondary" onClick={()=>void image.refetch()}>Повторить загрузку страницы</button></div>:
               image.data?<button className={zoom?'magnify':''} aria-label={zoom?'Уменьшить страницу':'Увеличить страницу'} onClick={()=>setZoom(!zoom)}>
                 <img alt={'Страница '+(index+1)} src={'data:image/jpeg;base64,'+image.data.image}/>

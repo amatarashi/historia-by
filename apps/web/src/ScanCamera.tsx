@@ -1,28 +1,29 @@
-import {findFigures,pictureSample,samePictures,withoutFigures,type Figure} from './figures';
+import {findFigures,pictureSample,samePictures,type Figure} from './figures';
 import {useEffect,useRef,useState} from 'react';
 import {Camera,Check} from 'lucide-react';
 import {PageDetector,bestFrame,samePrint} from './scan';
 
 type Props={
-  recognize:(frame:HTMLCanvasElement)=>Promise<{text:string;confidence:number}>;
+  pending:number;
+  recognize:(frame:HTMLCanvasElement,figures:Figure[])=>Promise<{text:string;confidence:number}>;
   save:(page:HTMLCanvasElement,text?:string,figures?:Figure[])=>Promise<void>;
   close:()=>void;
   count:number;
 };
-export default function ScanCamera({save,close,count,recognize}:Props){
+export default function ScanCamera({save,close,count,recognize,pending}:Props){
   const video=useRef<HTMLVideoElement>(null);
   const [status,setStatus]=useState('Запрашиваем доступ к камере…');
   const [ready,setReady]=useState(false);
   const [unavailable,setUnavailable]=useState(false);
   const [attempt,restart]=useState(0);
   const [saving,setSaving]=useState(false);
-  const [auto,setAuto]=useState(true);
+  const [auto,setAuto]=useState(false);
   const [glareWarning,setGlareWarning]=useState(false);
   const [preview,setPreview]=useState('');
   const capture=useRef<(manual?:boolean)=>void>(()=>{});
   const lastSaved=useRef<{text:string;pictures:Uint8ClampedArray}|null>(null);
-  const settings=useRef({auto,save});
-  settings.current={auto,save};
+  const settings=useRef({auto:auto&&!pending,save});
+  settings.current={auto:auto&&!pending,save};
   useEffect(()=>{
     const view=video.current!;
     setUnavailable(false);setStatus('Запрашиваем доступ к камере…');
@@ -63,22 +64,30 @@ export default function ScanCamera({save,close,count,recognize}:Props){
           setStatus('Лист размыт. Задержите его ещё на секунду.');
           return;
         }
-        setStatus('Читаю текст листа…');
         const figures=findFigures(frame);
+        if(manual){
+          setStatus('Сохраняю лист…');
+          await settings.current.save(frame,undefined,figures);
+          if(!disposed){
+            setPreview(figures.length?'Выделено рисунков: '+figures.length:'Весь лист доступен в конспекте');
+            setStatus('Лист сохранён. Можно снимать следующий.');
+            navigator.vibrate?.(50);
+          }
+          return;
+        }
+        setStatus('Проверяю текст для автосъёмки…');
         const pictures=pictureSample(frame,figures);
-        const result=await recognize(withoutFigures(frame,figures));
+        const result=await recognize(frame,figures);
         if(disposed)return;
-        if(!manual){
-          if(!figures.length&&(!/[а-яёіўa-z]{2}/i.test(result.text)||result.confidence<42)){
-            setStatus('Текст неразборчив. Поднесите лист ближе и проверьте освещение.');
-            detector.retry();
-            return;
-          }
-          const last=lastSaved.current;
-          if(last&&(samePrint(last.text,result.text)||(!result.text&&!last.text))&&samePictures(last.pictures,pictures)){
-            setStatus('Этот лист уже сохранён. Покажите следующий.');
-            return;
-          }
+        if(!figures.length&&(!/[а-яёіўa-z]{2}/i.test(result.text)||result.confidence<42)){
+          setStatus('Текст неразборчив. Поднесите лист ближе и проверьте освещение.');
+          detector.retry();
+          return;
+        }
+        const last=lastSaved.current;
+        if(last&&(samePrint(last.text,result.text)||(!result.text&&!last.text))&&samePictures(last.pictures,pictures)){
+          setStatus('Этот лист уже сохранён. Покажите следующий.');
+          return;
         }
         setStatus('Добавляю страницу в конспект…');
         await settings.current.save(frame,result.text,figures);
@@ -108,7 +117,7 @@ export default function ScanCamera({save,close,count,recognize}:Props){
         view.srcObject=stream;
         await view.play();
         if(disposed)return;
-        setReady(true);setStatus('Удерживайте лист неподвижно.');
+        setReady(true);setStatus('Поместите весь лист в кадр.');
         timer=window.setInterval(()=>{
           if(busy||view.readyState<2)return;
           const w=view.videoWidth,h=view.videoHeight;
@@ -127,11 +136,11 @@ export default function ScanCamera({save,close,count,recognize}:Props){
     return ()=>{document.removeEventListener('visibilitychange',pause);stop();};
   },[attempt]);
   return <div className="scan-camera" aria-busy={saving}>
-    <p>Покажите весь лист крупно и ровно. Лёгкое движение допустимо. Перелистывайте после сообщения о сохранении.</p>
+    <p>Заполните кадр листом. После сохранения можно перелистывать. При ручной съёмке текст распознаётся в фоне.</p>
     <video hidden={unavailable} muted playsInline ref={video} aria-label="Предпросмотр камеры"/>
     <strong role="status" className={glareWarning?'scan-warning':undefined}>{status} · Страниц {count}</strong>
     {preview&&<small className="scan-preview">{preview}</small>}
-    <label><input type="checkbox" checked={auto} onChange={e=>setAuto(e.target.checked)}/> Автосъёмка после остановки</label>
+    <label><input type="checkbox" checked={auto} disabled={!!pending} onChange={e=>setAuto(e.target.checked)}/> Автосъёмка после остановки</label>
     <div className="actions">
       {unavailable?<button className="btn accent" disabled={saving} onClick={()=>restart(n=>n+1)}>Включить камеру</button>:
       <button className="btn accent" disabled={!ready||saving} onClick={()=>capture.current(true)}><Camera size={18}/> {glareWarning?'Снять с бликом':'Снять вручную'}</button>}

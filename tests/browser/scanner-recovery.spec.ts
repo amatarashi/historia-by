@@ -2,7 +2,7 @@ import {test,expect} from '@playwright/test';
 import {database} from '../db';
 
 test('scanner recovers from camera loss, an interrupted PDF upload and lost OCR confirmation',async({browser,page})=>{
-  test.setTimeout(55000);
+  test.setTimeout(80000);
   const {db,api}=await database();
   try{
     const uid=6001;
@@ -26,7 +26,17 @@ test('scanner recovers from camera loss, an interrupted PDF upload and lost OCR 
         if(denied){denied=false;throw new DOMException('Denied','NotAllowedError');}
         const c=document.createElement('canvas');
         const paint=c.getContext('2d')!;
-        setInterval(()=>paint.fillRect(0,0,20,20),100);
+        c.width=1200;c.height=1600;
+        const paper=paint.createLinearGradient(0,0,1200,0);
+        paper.addColorStop(0,'#bdbdbd');paper.addColorStop(1,'#eee');
+        paint.fillStyle=paper;paint.fillRect(0,0,1200,1600);
+        paint.fillStyle='#252525';paint.font='39px Georgia';
+        paint.fillText('История Беларуси',100,140);
+        paint.fillText('Полоцк и Минск',100,230);
+        paint.setLineDash([12,3]);paint.lineWidth=4;paint.strokeStyle='#52657a';
+        paint.strokeRect(310,420,550,360);
+        paint.fillText('Кревская уния 1385 года',100,1000);
+        setInterval(()=>paint.fillRect(0,0,2,2),100);
         return c.captureStream(10);
       }});
     });
@@ -91,6 +101,25 @@ test('scanner recovers from camera loss, an interrupted PDF upload and lost OCR 
     expect(ids[2]).not.toBe(ids[0]);
     expect((await api(uid,'teacher.notes',{group}))[0]).toMatchObject({id:note,pages:[ids[0],ids[2]]});
     expect(await modal.evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true);
+    await modal.getByText('Сканировать').click();
+    await modal.getByText('Снять вручную').click();
+    await expect(modal.getByText(/Можно снимать следующий/)).toBeVisible();
+    await expect(modal.getByText('Снять вручную')).toBeEnabled();
+    await modal.getByText('К конспекту').click();
+    await expect(modal.getByText(/Распознаём текст/)).toHaveCount(0,{timeout:30000});
+    await modal.getByText('По страницам').click();
+    const sheet=modal.locator('.illustrated-copy');
+    await expect(sheet).toContainText('Полоцк');
+    await expect(sheet).toContainText('1385');
+    await expect(sheet.locator('figure img')).toBeVisible();
+    await expect(sheet).toHaveCSS('background-color','rgb(255, 255, 255)');
+    await sheet.getByText('Лист целиком').click();
+    await expect(sheet.locator('canvas')).toBeVisible();
+    await sheet.getByText('Показать текст').click();
+    await modal.getByText('Прочитать заново').click();
+    await expect(modal.getByRole('textbox')).toHaveValue(/Полоцк/,{timeout:15000});
+    await modal.getByText('Отмена',{exact:true}).click();
+    await expect(sheet).toContainText('Полоцк');
     await page.evaluate(()=>(window as any).pressBack());
     await expect(modal).toHaveCount(0);
     expect(errors).toEqual([]);

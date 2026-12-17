@@ -22,7 +22,20 @@ export function findFigures(source:HTMLCanvasElement):Figure[]{
       white=Math.max(white,pixels[(j*w+i)*4+1]);
     for(let j=y;j<bottom;j++)for(let i=x;i<right;i++){
       const n=j*w+i,k=n*4,r=pixels[k],g=pixels[k+1],b=pixels[k+2];
-      if((r+2*g+b)/4<Math.max(108,white-49)||Math.max(r,g,b)-Math.min(r,g,b)>55)ink[n]=1;
+      if((r+2*g+b)/4<Math.max(90,white-36)||Math.max(r,g,b)-Math.min(r,g,b)>45)ink[n]=1;
+    }
+  }
+
+  // Bridge small breaks in faint lines before collecting components. Keep
+  // the original ink map for measuring the printed lines below the drawing.
+  const strokes=ink.slice();
+  for(let y=2;y<h-2;y++)for(let x=2;x<w-2;x++){
+    const i=y*w+x;
+    if(!ink[i])continue;
+    for(const step of [1,w]){
+      if(ink[i+step])continue;
+      if(ink[i+2*step])strokes[i+step]=1;
+      else if(ink[i+3*step])strokes[i+step]=strokes[i+2*step]=1;
     }
   }
 
@@ -31,18 +44,24 @@ export function findFigures(source:HTMLCanvasElement):Figure[]{
   const boxes:Box[]=[];
   const offsets=[-1,1,-w,w,-w-1,-w+1,w-1,w+1];
   for(let n=0;n<ink.length;n++){
-    if(ink[n]!==1)continue;
+    if(strokes[n]!==1)continue;
     let left=w,right=0,top=h,bottom=0,size=1;
-    queue[0]=n;ink[n]=2;
+    queue[0]=n;strokes[n]=2;
     for(let a=0;a<size;a++){
       const p=queue[a],x=p%w,y=Math.floor(p/w);
       left=Math.min(x,left);right=Math.max(x,right);top=Math.min(y,top);bottom=Math.max(y,bottom);
-      for(const delta of offsets)if(ink[p+delta]===1){ink[p+delta]=2;queue[size++]=p+delta;}
+      for(const delta of offsets)if(strokes[p+delta]===1){strokes[p+delta]=2;queue[size++]=p+delta;}
     }
     const width=right-left+1,height=bottom-top+1;
-    if(height<short*.052||width<short*.035||size<short*.38)continue;
-    if(width*height>w*h*.82||width>w*.97||height>h*.97)continue;
-    const gap=Math.ceil(short*.018);
+    if(height<short*.04||width<short*.024||size<short*.22)continue;
+    // A desk visible around a tilted page otherwise joins every text row.
+    const edge=left<=2||right>=w-3||top<=2||bottom>=h-3;
+    if(width*height>w*h*.82||width>w*.97||height>h*.97||
+      (edge&&(width>w*.65||height>h*.65))){
+      for(let i=0;i<size;i++)ink[queue[i]]=0;
+      continue;
+    }
+    const gap=Math.ceil(short*.027);
     for(let i=boxes.length-1;i>=0;i--){
       const b=boxes[i];
       if(b.left>right+gap||b.right<left-gap||b.top>bottom+gap||b.bottom<top-gap)continue;
@@ -53,7 +72,7 @@ export function findFigures(source:HTMLCanvasElement):Figure[]{
     boxes.push({left,top,right,bottom});
   }
   const pad=Math.ceil(short*.009);
-  const drawings=boxes.filter(b=>(b.right-b.left)*(b.bottom-b.top)>w*h*.006&&b.right-b.left>w*.075)
+  const drawings=boxes.filter(b=>(b.right-b.left)*(b.bottom-b.top)>w*h*.003&&b.right-b.left>w*.05)
     .sort((a,b)=>a.top-b.top||a.left-b.left).slice(0,16);
   if(!drawings.length)return [];
   for(const b of drawings){

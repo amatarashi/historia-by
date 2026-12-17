@@ -55,3 +55,22 @@ body:has(.note-reader[open]) { overflow:hidden }
 .scan-camera .scan-warning { color:var(--error); border-inline-start:3px solid currentColor; padding-inline-start:10px }
 
 .scan-camera video[hidden] { display:none }
+
+.note-reader .illustrated-copy {
+  background:white; color:#20201e; padding:clamp(14px,4vw,36px);
+  border:1px solid #e3e1dc; border-radius:5px; box-shadow:0 6px 20px #2118070c;
+  font:clamp(16px,2.1vw,20px)/1.6 Georgia,serif; overflow-wrap:anywhere;
+}
+.illustrated-copy .sheet-tools {
+  display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between;
+  gap:4px 12px; border-bottom:1px solid #e6e2d9; padding-bottom:8px;
+  margin-bottom:14px; font:600 13px/1.35 system-ui,sans-serif; color:#625b50;
+}
+.note-reader .sheet-tools button {
+  background:#f2eee6; border:0; border-radius:9px; color:#49351e;
+  font:inherit; padding:10px 12px; cursor:pointer;
+}
+.illustrated-copy .sheet-layout:empty { aspect-ratio: .707; background:#f8f7f4 }
+.sheet-layout canvas { display:block; width:100%; height:auto }
+.illustrated-copy > p { margin:0 }
+.illustrated-copy .note-figure { background:white }

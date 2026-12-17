@@ -150,8 +150,8 @@ export class PageDetector {
   mark(){this.captured=this.patches;this.threshold=Math.max(.08,this.drift*1.55);this.changed=0;this.stable=0;}
 }
 
-// Normalize local illumination for OCR only. Preserve the colour frame for review.
-export function printedCopy(frame:HTMLCanvasElement){
+// Normalise illumination separately for recognition and the colour sheet preview.
+export function printedCopy(frame:HTMLCanvasElement,colour=false){
   const {width:w,height:h}=frame;
   const copy=document.createElement('canvas');
   copy.width=w;copy.height=h;
@@ -171,11 +171,15 @@ export function printedCopy(frame:HTMLCanvasElement){
     }
     let background=255,needed=Math.ceil((right-x)*(bottom-y)*.05);
     while(background>40&&(needed-=bins[background])>0)background--;
-    const factor=270/background;
+    const factor=colour?Math.min(1.48,264/background):270/background;
     for(let row=y;row<bottom;row++){
       for(let i=4*(row*w+x);i<4*(row*w+right);i+=4){
         const gray=(data[i]+2*data[i+1]+data[i+2])/4;
-        data[i]=data[i+1]=data[i+2]=gray*factor;
+        if(colour){
+          // Keep saturated ink and dark fills intact while lifting paper shadows.
+          const gain=1+(factor-1)*Math.max(0,Math.min(1,(gray-85)/100));
+          for(let k=i;k<i+3;k++)data[k]*=gain;
+        }else data[i]=data[i+1]=data[i+2]=Math.max(0,(gray*factor-245)*1.25+245);
       }
     }
   }
