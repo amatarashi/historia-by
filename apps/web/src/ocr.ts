@@ -1,3 +1,4 @@
+import {wordBoxes} from './sheet';
 import {withoutFigures,type Figure} from './figures';
 import {printedCopy} from './scan';
 import {createWorker,OEM,PSM,type Worker} from 'tesseract.js';
@@ -14,7 +15,9 @@ export async function makeReader(){
 
 export async function readPrintedPage(reader:Worker,frame:HTMLCanvasElement,figures:Figure[]=[]){
   const copy=printedCopy(withoutFigures(frame,figures));
-  let best=(await reader.recognize(copy)).data;
+  let width=copy.width,height=copy.height;
+  const output={text:true,tsv:true};
+  let best=(await reader.recognize(copy,{},output)).data;
   copy.width=0;
   // A standalone soft or hard sign is unlikely in ordinary Russian or Belarusian prose.
   const suspect=(s:string)=>/(?:^|\s)[ьъ](?=\s|$)/iu.test(s);
@@ -26,12 +29,16 @@ export async function readPrintedPage(reader:Worker,frame:HTMLCanvasElement,figu
       alternate.width=Math.round(frame.width*scale);
       alternate.height=Math.round(frame.height*scale);
       alternate.getContext('2d')!.drawImage(frame,0,0,alternate.width,alternate.height);
-      const other=(await reader.recognize(alternate,{rotateAuto:true})).data;
-      alternate.width=0;
+      const other=(await reader.recognize(alternate,{rotateAuto:true},output)).data;
       const score=(r:typeof best)=>(r.confidence-(suspect(r.text)?25:0))*Math.sqrt(r.text.trim().length);
       const sparse=best.text.trim().length<10;
-      if((sparse&&other.text.trim().length>best.text.trim().length&&other.confidence>=40)||score(other)>score(best))best=other;
+      if((sparse&&other.text.trim().length>best.text.trim().length&&other.confidence>=40)||score(other)>score(best)){
+        best=other;width=alternate.width;height=alternate.height;
+      }
+      alternate.width=0;
     }finally{await reader.setParameters({tessedit_pageseg_mode:PSM.AUTO});}
   }
-  return {text:best.text.replace(/\u0000/g,'').trim(),confidence:best.confidence};
+  // Rotated TSV coordinates refer to a different canvas. Preserve ink in that case.
+  const boxes=best.rotateRadians?[]:wordBoxes(best.tsv,width,height);
+  return {boxes,text:best.text.replace(/\u0000/g,'').trim(),confidence:best.confidence};
 }

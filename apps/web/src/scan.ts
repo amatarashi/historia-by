@@ -1,3 +1,4 @@
+import type {PrintBox} from './sheet';
 // Keep a page under the JSON API's 384 kB request limit, including base64 overhead.
 const longEdge=2200;
 export function scanFrame(source:CanvasImageSource,width:number,height:number,limit=longEdge) {
@@ -42,9 +43,20 @@ export async function* readScans(files:File[],remaining:number){
           const content=await page.getTextContent().catch(()=>null);
           const text=content?.items.map(item=>'str' in item?item.str+(item.hasEOL?'\n':' '):'').join('')
             .replace(/ +\n/g,'\n').replace(/\u0000/g,'').trim();
+          const boxes:PrintBox[]=[];
+          for(const item of content?.items??[]){
+            if(!('str' in item)||!item.str.trim()||item.str.length>120||boxes.length>=1800)continue;
+            const [a,b,c,d,x,y]=pdf.Util.transform(viewport.transform,item.transform);
+            if(a<=0||d>=0||Math.abs(b)+Math.abs(c)>.01)continue;
+            const width=item.width*viewport.scale,height=-d;
+            const top=y-height*.82;
+            if(x<0||top<0||x+width>canvas.width||top+height>canvas.height)continue;
+            boxes.push([Math.floor(x*10000/canvas.width),Math.floor(top*10000/canvas.height),
+              Math.floor(width*10000/canvas.width),Math.floor(height*10000/canvas.height),item.str]);
+          }
           page.cleanup();
           remaining--;
-          yield {canvas,text:text||undefined};
+          yield {canvas,text:text||undefined,boxes};
         }
       }catch(error){
         if(error instanceof Error&&error.name==='PasswordException')throw Error('PDF защищён паролем. Загрузите копию без пароля.');
@@ -150,8 +162,8 @@ export class PageDetector {
   mark(){this.captured=this.patches;this.threshold=Math.max(.08,this.drift*1.55);this.changed=0;this.stable=0;}
 }
 
-// Normalise illumination separately for recognition and the colour sheet preview.
-export function printedCopy(frame:HTMLCanvasElement,colour=false){
+// Normalise illumination for recognition.
+export function printedCopy(frame:HTMLCanvasElement){
   const {width:w,height:h}=frame;
   const copy=document.createElement('canvas');
   copy.width=w;copy.height=h;
@@ -171,15 +183,11 @@ export function printedCopy(frame:HTMLCanvasElement,colour=false){
     }
     let background=255,needed=Math.ceil((right-x)*(bottom-y)*.05);
     while(background>40&&(needed-=bins[background])>0)background--;
-    const factor=colour?Math.min(1.48,264/background):270/background;
+    const factor=270/background;
     for(let row=y;row<bottom;row++){
       for(let i=4*(row*w+x);i<4*(row*w+right);i+=4){
         const gray=(data[i]+2*data[i+1]+data[i+2])/4;
-        if(colour){
-          // Keep saturated ink and dark fills intact while lifting paper shadows.
-          const gain=1+(factor-1)*Math.max(0,Math.min(1,(gray-85)/100));
-          for(let k=i;k<i+3;k++)data[k]*=gain;
-        }else data[i]=data[i+1]=data[i+2]=Math.max(0,(gray*factor-245)*1.25+245);
+        data[i]=data[i+1]=data[i+2]=Math.max(0,(gray*factor-245)*1.25+245);
       }
     }
   }

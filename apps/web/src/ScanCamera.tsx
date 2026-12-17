@@ -1,3 +1,4 @@
+import type {PrintBox} from './sheet';
 import {findFigures,pictureSample,samePictures,type Figure} from './figures';
 import {useEffect,useRef,useState} from 'react';
 import {Camera,Check} from 'lucide-react';
@@ -5,8 +6,8 @@ import {PageDetector,bestFrame,samePrint} from './scan';
 
 type Props={
   pending:number;
-  recognize:(frame:HTMLCanvasElement,figures:Figure[])=>Promise<{text:string;confidence:number}>;
-  save:(page:HTMLCanvasElement,text?:string,figures?:Figure[])=>Promise<void>;
+  recognize:(frame:HTMLCanvasElement,figures:Figure[])=>Promise<{text:string;confidence:number;boxes:PrintBox[]}>;
+  save:(page:HTMLCanvasElement,text?:string,figures?:Figure[],boxes?:PrintBox[])=>Promise<void>;
   close:()=>void;
   count:number;
 };
@@ -90,7 +91,7 @@ export default function ScanCamera({save,close,count,recognize,pending}:Props){
           return;
         }
         setStatus('Добавляю страницу в конспект…');
-        await settings.current.save(frame,result.text,figures);
+        await settings.current.save(frame,result.text,figures,result.boxes);
         lastSaved.current={text:result.text,pictures};
         if(!disposed){
           setPreview((figures.length?'Рисунков: '+figures.length+' · ':'')+result.text.slice(0,160));

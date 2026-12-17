@@ -74,3 +74,9 @@ body:has(.note-reader[open]) { overflow:hidden }
 .sheet-layout canvas { display:block; width:100%; height:auto }
 .illustrated-copy > p { margin:0 }
 .illustrated-copy .note-figure { background:white }
+
+.sheet-layout { overflow:auto; max-height:76dvh; background:white }
+.sheet-layout.enlarged canvas { width:220%; max-width:none }
+.illustrated-copy .sheet-actions { margin:12px 0 0; padding:8px 0 0; border-top:1px solid #e6e2d9; border-bottom:none }
+.sheet-actions button:disabled { opacity:.5 }
+.illustrated-copy small { display:block; font:13px/1.5 system-ui,sans-serif; color:#655c50 }

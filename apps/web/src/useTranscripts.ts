@@ -1,3 +1,4 @@
+import type {PrintBox} from './sheet';
 import type {Figure} from './figures';
 import {useEffect,useRef,useState} from 'react';
 import {useQueryClient} from '@tanstack/react-query';
@@ -23,6 +24,8 @@ export function useTranscripts(group:string,note:string,initial:string[]){
   const [warning,warn]=useState('');
   const worker=useRef<Promise<Worker>|null>(null);
   const current=queue[0];
+  const positions=useRef(new Map<string,PrintBox[]>());
+
 
   async function store(page:string,text:string,manual=false){
     await call('teacher.noteText',{group,note,page,text,manual});
@@ -85,6 +88,7 @@ export function useTranscripts(group:string,note:string,initial:string[]){
         const reader=await worker.current;
         if(cancelled)return;
         const result=await ocr.readPrintedPage(reader,frame,figures??[]);
+        if(!cancelled)positions.current.set(page,result.boxes);
         text=result.text;
         if(!cancelled&&(result.confidence<55||text.replace(/[^а-яёіўa-z0-9]/gi,'').length<8)){
           warn('Мало читаемого текста. Сверьте страницу с листом перед публикацией.');
@@ -108,5 +112,5 @@ export function useTranscripts(group:string,note:string,initial:string[]){
     },fail);
     return ()=>{cancelled=true;window.clearTimeout(timer);};
   },[current,group,note]);
-  return {unread,warmUp,recognize,enqueue,pending:queue.length,warning,store};
+  return {positions:positions.current,unread,warmUp,recognize,enqueue,pending:queue.length,warning,store};
 }

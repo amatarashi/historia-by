@@ -1,3 +1,5 @@
+import type {PrintBox} from './sheet';
+import {SheetProvider} from './WhiteSheet';
 import {FigureEditor,IllustratedText} from './Illustrations';
 import {findFigures,type Figure} from './figures';
 import {useEffect,useRef,useState} from 'react';
@@ -94,7 +96,7 @@ function Reader({group,teacher,initial,close}:Props&{initial:Note;close:()=>void
     return ()=>{stopped.current=true;void pendingFiles.current?.return(undefined);modal.close();};
   },[]);
   useEffect(()=>{if(dialog.current)dialog.current.scrollTop=0;},[page,camera,reading,drawing,retryPage,remove]);
-  async function save(canvas:HTMLCanvasElement,embedded?:string,figures=findFigures(canvas)){
+  async function save(canvas:HTMLCanvasElement,embedded?:string,figures=findFigures(canvas),boxes?:PrintBox[]){
     const id=crypto.randomUUID();
     const jpeg=compress(canvas);
     const extracted=embedded!==undefined&&embedded.length<=30000?embedded:undefined;
@@ -102,6 +104,7 @@ function Reader({group,teacher,initial,close}:Props&{initial:Note;close:()=>void
     // The server deduplicates by page UUID, including when a response was lost.
     const send=async()=>{
       await call('teacher.noteAdd',{group,note,page:id,image:jpeg,figures,text:inline?extracted:undefined});
+      if(boxes?.length)text.positions.set(id,boxes);
       if(!inline)text.enqueue([{page:id,image:jpeg,figures,text:extracted,frame:canvas}]);
       setPages(previous=>[...previous,id]);
       setRetryPage(null);
@@ -134,9 +137,9 @@ function Reader({group,teacher,initial,close}:Props&{initial:Note;close:()=>void
       while(!stopped.current){
         const next=await source.next();
         if(next.done||stopped.current)break;
-        const {canvas,text:embedded}=next.value;
+        const {canvas,text:embedded,boxes}=next.value;
         setBusy('Сохраняем страницу '+(start+added+1)+'…');
-        await save(canvas,embedded);
+        await save(canvas,embedded,undefined,boxes);
         show(start+added++);
       }
     }catch(err){
@@ -168,7 +171,7 @@ function Reader({group,teacher,initial,close}:Props&{initial:Note;close:()=>void
     else if(draft!==null){if(draft===image.data?.text||window.confirm('Отменить правки текста?'))setDraft(null);}
     else if(!text.pending||window.confirm('Остановить распознавание? Снимки сохранены. Продолжить можно из черновика.'))close();
   };
-  return <dialog className="note-reader" aria-label={title} ref={dialog} onCancel={e=>{e.preventDefault();exit();}}>
+  return <SheetProvider positions={text.positions} paused={!!text.pending||camera}><dialog className="note-reader" aria-label={title} ref={dialog} onCancel={e=>{e.preventDefault();exit();}}>
     <header><div><small>{initial.published?'Конспект группы':'Черновик · сохраняется автоматически'}</small><h2>{title}</h2></div>
       {!camera&&<button className="circle" aria-label="Закрыть конспект" disabled={!!busy} onClick={exit}><X/></button>}</header>
     {text.pending>0&&<p className="hint" aria-live="polite">Распознаём текст · осталось страниц {text.pending}</p>}
@@ -233,7 +236,7 @@ function Reader({group,teacher,initial,close}:Props&{initial:Note;close:()=>void
                 try{
                   const frame=await decodeScan(image.data.image);
                   const result=await text.recognize(frame,image.data.figures??[]);
-                  if(result.text)setDraft(result.text);
+                  if(result.text){text.positions.set(page,result.boxes);setDraft(result.text);}
                   else setError('Текст не найден. Проверьте оригинал и рамки рисунков.');
                 }catch(err){setError(message(err));}finally{setBusy('');}
               }}>Прочитать заново</button>
@@ -261,7 +264,7 @@ function Reader({group,teacher,initial,close}:Props&{initial:Note;close:()=>void
         </div>}
       </fieldset>}
     </>}
-  </dialog>;
+  </dialog></SheetProvider>;
 }
 
 function FullNote({group,teacher,note,open}:Props&{note:string;open:(id:string)=>void}){
