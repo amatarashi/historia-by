@@ -59,14 +59,19 @@ test('joins line-end word breaks and keeps colour even without a detected region
     const layout='/apps/web/src/sheet.ts',scan='/apps/web/src/scan.ts';
     const {readingText}=await import(layout);
     const {facsimile}=await import(scan);
+    const detector='/apps/web/src/figures.ts';
+    const {findFigures}=await import(detector);
     const c=document.createElement('canvas');c.width=800;c.height=1000;
     const g=c.getContext('2d')!;
     g.fillStyle='#eee';g.fillRect(0,0,800,1000);
+    g.fillStyle='white';g.beginPath();g.arc(310,150,76,0,Math.PI*2);g.fill();
+    const glare=findFigures(c);
     g.fillStyle='#223388';g.fillRect(210,330,43,42);
     const out=facsimile(c).getContext('2d');
-    return {text:readingText('12—15-лет-\nние подростки добывали необхо-\nдимую воду.\nВоенно-\nисторический музей\n32-й день'),
+    return {glare,text:readingText('12—15-лет-\nние подростки добывали необхо-\nдимую воду.\nВоенно-\nисторический музей\n32-й день'),
       mark:Array.from(out.getImageData(230,350,1,1).data),white:Array.from(out.getImageData(10,10,1,1).data)};
   });
+  expect(result.glare).toEqual([]);
   expect(result.text).toBe('12—15-летние подростки добывали необходимую воду.\nВоенно-исторический музей\n32-й день');
   expect(result.mark[2]).toBeGreaterThan(result.mark[0]+80);
   expect(result.white).toEqual([255,255,255,255]);

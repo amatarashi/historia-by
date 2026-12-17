@@ -169,6 +169,9 @@ export function findFigures(source:HTMLCanvasElement):Figure[]{
     tones[y*tw+x]=sample.sort()[18];
     spread[y*tw+x]=sample[18]-sample[2];
   }
+  // A small specular highlight must not turn its surrounding paper into
+  // a dark ring. Cap the local reference at a representative page white.
+  const pageWhite=tones.slice().sort()[Math.floor(tones.length*.9)];
   const photos=new Uint8Array(tones.length);
   for(let y=1;y<th-1;y++)for(let x=1;x<tw-1;x++){
     const p=y*tw+x;
@@ -178,7 +181,7 @@ export function findFigures(source:HTMLCanvasElement):Figure[]{
       if(x+i<0||x+i>=tw||y+j<0||y+j>=th)continue;
       paper=Math.max(paper,tones[p+j*tw+i]);
     }
-    if(paper-tones[p]>=6)photos[p]=1;
+    if(Math.min(paper,pageWhite)-tones[p]>=6)photos[p]=1;
   }
   for(let n=0;n<photos.length;n++){
     if(!photos[n])continue;
