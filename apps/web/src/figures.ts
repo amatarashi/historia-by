@@ -14,6 +14,16 @@ export function findFigures(source:HTMLCanvasElement):Figure[]{
   const ink=new Uint8Array(w*h);
   const outlines=new Uint8Array(w*h);
   const short=Math.min(w,h);
+  // Estimate the colour cast of the paper from bright samples. Under a warm
+  // lamp the entire page can otherwise be classified as one coloured region.
+  const reds:number[]=[],blues:number[]=[];
+  for(let i=0;i<w*h;i+=97){
+    const k=4*i,g=pixels[k+1];
+    if(g<130||Math.abs(pixels[k]-pixels[k+2])>75)continue;
+    reds.push(pixels[k]-g);blues.push(pixels[k+2]-g);
+  }
+  const median=(values:number[])=>values.sort((a,b)=>a-b)[values.length>>1]??0;
+  const red=median(reds),blue=median(blues);
   const margin=1;
   // Local white estimate lets an unevenly lit sheet retain pencil and ink edges.
   for(let y=margin;y<h-margin;y+=24)for(let x=margin;x<w-margin;x+=24){
@@ -23,9 +33,10 @@ export function findFigures(source:HTMLCanvasElement):Figure[]{
       white=Math.max(white,pixels[(j*w+i)*4+1]);
     for(let j=y;j<bottom;j++)for(let i=x;i<right;i++){
       const n=j*w+i,k=n*4,r=pixels[k],g=pixels[k+1],b=pixels[k+2];
+      const tint=Math.max(r-red,g,b-blue)-Math.min(r-red,g,b-blue);
       const contrast=Math.max(Math.abs(g-pixels[k-3]),Math.abs(g-pixels[k-4*w+1]));
-      if((r+2*g+b)/4<Math.max(90,white-36)||Math.max(r,g,b)-Math.min(r,g,b)>30)ink[n]=1;
-      if(contrast>15||(r+2*g+b)/4<white-22||Math.max(r,g,b)-Math.min(r,g,b)>32)outlines[n]=1;
+      if((r+2*g+b)/4<Math.max(90,white-36)||tint>30)ink[n]=1;
+      if(contrast>15||(r+2*g+b)/4<white-22||tint>32)outlines[n]=1;
     }
   }
 
@@ -64,6 +75,16 @@ export function findFigures(source:HTMLCanvasElement):Figure[]{
       if(ink[i+2*step])strokes[i+step]=1;
       else if(ink[i+3*step])strokes[i+step]=strokes[i+2*step]=1;
     }
+  }
+
+  // A fine ink stroke has lighter paper on both sides, unlike a shadow.
+  // Check across the stroke so slanted and curved contours survive scaling.
+  for(let y=3;y<h-3;y++)for(let x=3;x<w-3;x++){
+    const n=y*w+x,k=4*n+1;
+    if(ink[n])continue;
+    const light=pixels[k]+9;
+    if((pixels[k-12]>light&&pixels[k+12]>light)||
+       (pixels[k-12*w]>light&&pixels[k+12*w]>light))strokes[n]=1;
   }
 
   // Connected strokes taller than ordinary print are picture candidates.
@@ -138,7 +159,8 @@ export function findFigures(source:HTMLCanvasElement):Figure[]{
   const pad=Math.ceil(short*.009);
   const drawings=boxes.filter(b=>{
     const width=b.right-b.left,height=b.bottom-b.top;
-    return width*height>w*h*.003&&width*height<w*h*.82&&width>w*.05&&height>short*.035;
+    const emblem=Math.min(width,height)>short*.042&&Math.max(width,height)<short*.095;
+    return emblem||(width*height>w*h*.003&&width*height<w*h*.82&&width>w*.05&&height>short*.035);
   })
     .sort((a,b)=>a.top-b.top||a.left-b.left).slice(0,16);
   if(!drawings.length)return [];
@@ -162,6 +184,14 @@ export function findFigures(source:HTMLCanvasElement):Figure[]{
     return {x:b.left/w,y:b.top/h,w:(b.right-b.left+1)/w,h:(b.bottom-b.top+1)/h,
       at:lines.filter(y=>y<b.top).length/Math.max(1,lines.length),side};
   });
+}
+
+// Never replace a teacher's existing crop during re-reading.
+export function additionalFigures(source:HTMLCanvasElement,saved:Figure[]){
+  if(saved.length>=16)return [];
+  return findFigures(source).filter(f=>!saved.some(b=>
+    f.x<b.x+b.w&&b.x<f.x+f.w&&f.y<b.y+b.h&&b.y<f.y+f.h
+  )).slice(0,16-saved.length);
 }
 
 export function withoutFigures(source:HTMLCanvasElement,figures:Figure[]){

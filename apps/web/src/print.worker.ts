@@ -106,9 +106,20 @@ async function recognize(image:ImageBitmap,[det,rec]:InferenceSession[]){
     // The white mask over an illustration can look like a large text region.
     // Require actual strokes in the crop before asking the recognizer to read it.
     const crop=ctx.getImageData(0,0,canvas.width,48);
-    let dark=0;
-    for(let i=1;i<crop.data.length;i+=4)if(crop.data[i]<198)dark++;
-    if(dark<canvas.width*48*.01)continue;
+    const levels=new Uint32Array(256);
+    for(let i=1;i<crop.data.length;i+=4)levels[crop.data[i]]++;
+    const percentile=(fraction:number)=>{
+      let remaining=canvas.width*48*fraction;
+      for(let i=0;i<256;i++)if((remaining-=levels[i])<=0)return i;
+      return 255;
+    };
+    const ink=percentile(.01),paper=percentile(.8);
+    if(paper-ink<24)continue;
+    // Recover faint printed lines using their own paper and ink levels.
+    if(paper-ink<115){
+      const gain=215/(paper-ink);
+      for(let i=1;i<crop.data.length;i+=4)crop.data[i]=250-(paper-crop.data[i])*gain;
+    }
     const r=decode(await infer(rec,false,crop));
     if(!r.text||r.confidence<.45)continue;
     const x=Math.max(0,line.x-width/2),y=Math.max(0,line.y-height/2);

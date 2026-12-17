@@ -1,7 +1,7 @@
 import type {PrintBox} from './sheet';
 import {SheetProvider} from './WhiteSheet';
 import {FigureEditor,IllustratedText} from './Illustrations';
-import {findFigures,type Figure} from './figures';
+import {additionalFigures,findFigures,type Figure} from './figures';
 import {useEffect,useRef,useState} from 'react';
 import {useQuery,useQueryClient} from '@tanstack/react-query';
 import {BookOpen,Camera,ChevronLeft,ChevronRight,FileUp,Plus,ScanLine,X} from 'lucide-react';
@@ -120,6 +120,7 @@ function Reader({group,teacher,initial,close}:Props&{initial:Note;close:()=>void
       throw err;
     }
   }
+  const proposedFigures=[...(image.data?.figures??[]),...discovered];
   function chooseFile(camera:boolean){
     const input=files.current;
     if(!input)return;
@@ -205,15 +206,15 @@ function Reader({group,teacher,initial,close}:Props&{initial:Note;close:()=>void
       }}/></fieldset>:draft!==null?<div className="editor">
         {!!discovered.length&&image.data&&<>
           <strong>Найдено рисунков — {discovered.length}. Они добавятся при сохранении.</strong>
-          <IllustratedText source={{group,note,page,teacher}} figures={discovered} text={draft} preview/>
-          <button type="button" className="btn secondary" onClick={()=>setDiscovered([])}>Оставить только текст</button>
+          <IllustratedText source={{group,note,page,teacher}} figures={proposedFigures} text={draft} preview/>
+          <button type="button" className="btn secondary" onClick={()=>setDiscovered([])}>{image.data.figures?.length?'Оставить прежние рисунки':'Оставить только текст'}</button>
         </>}
         <label>Текст страницы<textarea rows={10} value={draft} maxLength={30000} onChange={e=>setDraft(e.target.value)}/></label>
         <div className="actions"><button className="btn accent" disabled={!!busy} onClick={async()=>{
           setBusy('Сохраняем…');setError('');
           try{
             if(discovered.length){
-              await call('teacher.noteFigures',{group,note,page,figures:discovered});
+              await call('teacher.noteFigures',{group,note,page,figures:proposedFigures});
               await image.refetch();setDiscovered([]);
             }
             await text.store(page,draft.trim(),true);setDraft(null);
@@ -265,8 +266,9 @@ function Reader({group,teacher,initial,close}:Props&{initial:Note;close:()=>void
                 setError('');setDiscovered([]);setBusy('Ищу рисунки и читаю текст…');
                 try{
                   const frame=await decodeScan(image.data.image);
-                  const found=image.data.figures?.length?[]:findFigures(frame);
-                  const result=await text.recognize(frame,found.length?found:image.data.figures??[]);
+                  const saved=image.data.figures??[];
+                  const found=additionalFigures(frame,saved);
+                  const result=await text.recognize(frame,[...saved,...found]);
                   if(result.text||found.length){
                     setDiscovered(found);
                     setDraft(result.text||image.data.text||'');

@@ -2,7 +2,7 @@ import {useEffect,useRef,useState,type PointerEvent} from 'react';
 import {useQuery} from '@tanstack/react-query';
 import {Sheet} from './WhiteSheet';
 import {call} from './api';
-import {findFigures,type Figure} from './figures';
+import {additionalFigures,type Figure} from './figures';
 import type {ScanPage} from './useTranscripts';
 
 type Source={group:string;note:string;page:string;teacher?:boolean};
@@ -57,9 +57,9 @@ export function FigureEditor({scan,save,cancel}:{
     const canvas=document.createElement('canvas');
     canvas.width=image.naturalWidth;canvas.height=image.naturalHeight;
     canvas.getContext('2d')!.drawImage(image,0,0);
-    const found=findFigures(canvas);
+    const found=additionalFigures(canvas,list);
     detect(found.length);
-    if(found.length)setList(found);
+    if(found.length)setList([...list,...found]);
   }
   const [box,setBox]=useState<Figure|null>(null);
   const start=useRef<{x:number;y:number}|null>(null);
@@ -90,8 +90,8 @@ export function FigureEditor({scan,save,cancel}:{
       <img ref={original} onLoad={()=>{if(!scan.figures?.length&&detected===null)autoSelect();}} draggable={false} alt="Разметка рисунков на странице" src={'data:image/jpeg;base64,'+scan.image}/>
       {(box?[...list,box]:list).map((f,i)=><span key={i} style={{top:f.y*100+'%',left:f.x*100+'%',width:f.w*100+'%',height:f.h*100+'%'}}><b>{i+1}</b></span>)}
     </div>
-    {!list.length&&<button className="btn secondary" onClick={autoSelect}>Найти рисунки</button>}
-    {detected===0&&!list.length&&<p role="status">Не удалось найти рисунки. Выделите нужную область вручную.</p>}
+    {list.length<16&&<button className="btn secondary" onClick={autoSelect}>{list.length?'Найти ещё рисунки':'Найти рисунки'}</button>}
+    {detected===0&&<p role="status">Новых рисунков не найдено. Выделите нужную область вручную.</p>}
     {list.map((f,i)=><div key={i} className="editor">
       <strong>Рисунок {i+1}</strong>
       <select aria-label={'Расположение рисунка '+(i+1)} value={f.side} onChange={e=>change(i,{side:e.target.value as Figure['side']})}>

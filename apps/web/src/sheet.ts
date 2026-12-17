@@ -58,29 +58,35 @@ function drawFigure(ctx:CanvasRenderingContext2D,source:HTMLCanvasElement,f:Figu
   const crop=cut.getContext('2d')!;
   crop.drawImage(source,f.x*source.width,f.y*source.height,f.w*source.width,f.h*source.height,0,0,width,height);
   const image=crop.getImageData(0,0,width,height),p=image.data;
-  const corner=(x:number,y:number)=>{
+  const corner=(x:number,y:number,c:number)=>{
     const values:number[]=[];
     for(let i=0;i<5;i++)for(let j=0;j<5;j++){
       const n=4*(Math.floor((y?1-.006*i-.001:.006*i+.001)*height)*width+
         Math.floor((x?1-.006*j-.001:.006*j+.001)*width));
-      if(Math.max(p[n],p[n+1],p[n+2])-Math.min(p[n],p[n+1],p[n+2])<=24)values.push(p[n+1]);
+      values.push(p[n+c]);
     }
-    return values.length>=18?values.sort((a,b)=>a-b)[Math.floor(values.length/2)]:0;
+    return values.sort((a,b)=>a-b)[12];
   };
-  const tl=corner(0,0),tr=corner(1,0),bl=corner(0,1),br=corner(1,1);
-  if(Math.min(tl,tr,bl,br)>130){
+  const paperRGB=[0,1,2].map(c=>[corner(0,0,c),corner(1,0,c),corner(0,1,c),corner(1,1,c)]);
+  if(Math.min(...paperRGB[1])>115&&paperRGB[0].every((r,i)=>Math.abs(r-paperRGB[2][i])<76)){
     let paper=0,midtones=0;
+    const left=[0,0,0],right=[0,0,0],diff=[0,0,0];
     for(let y=0;y<height;y++){
-      const l=tl+(bl-tl)*y/height,r=tr+(br-tr)*y/height;
+      for(let c=0;c<3;c++){
+        const [tl,tr,bl,br]=paperRGB[c];
+        left[c]=tl+(bl-tl)*y/height;right[c]=tr+(br-tr)*y/height;
+      }
       for(let x=0;x<width;x++){
         const i=(y*width+x)*4;
-        if(Math.max(p[i],p[i+1],p[i+2])-Math.min(p[i],p[i+1],p[i+2])>24)continue;
-        const background=l+(r-l)*x/width;
-        const delta=background-p[i+1];
-        if(Math.abs(delta)<15)paper++;
-        if(delta>25&&delta<background*.75)midtones++;
-        const alpha=Math.min(1,Math.max(0,(delta-6)/18));
-        for(let c=i;c<i+3;c++)p[c]=255+(p[c]-255)*alpha;
+        for(let c=0;c<3;c++)diff[c]=left[c]+(right[c]-left[c])*x/width-p[i+c];
+        // Rebuild neutral strokes as black ink on white. Keep coloured
+        // marks and continuous-tone pictures in their original colours.
+        const delta=diff[1];
+        if(Math.max(diff[0],diff[1],diff[2])-Math.min(diff[0],diff[1],diff[2])>24)continue;
+        if(Math.abs(delta)<12)paper++;
+        if(delta>25&&delta<180)midtones++;
+        const shade=255-Math.min(255,Math.max(0,delta-5)*6);
+        p[i]=p[i+1]=p[i+2]=shade;
       }
     }
     if(paper>width*height*.22&&midtones<width*height*.2)crop.putImageData(image,0,0);
