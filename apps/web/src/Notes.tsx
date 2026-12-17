@@ -226,6 +226,13 @@ function Reader({group,teacher,initial,close}:Props&{initial:Note;close:()=>void
         <div className="actions"><button className="btn secondary" onClick={()=>setRemove(null)}>Отмена</button>
           <button className="btn accent" onClick={()=>void (remove==='note'?update('teacher.noteDelete'):update('teacher.noteEdit',0))}>Да, удалить</button></div>
       </div>:<fieldset disabled={!!busy}>
+        {editable&&<label className="scan-language">Язык распознавания
+          <select value={text.language} disabled={!!text.pending} onChange={e=>text.setLanguage(e.target.value as typeof text.language)}>
+            <option value="auto">Автоматически</option>
+            <option value="rus">Русский</option>
+            <option value="bel">Беларуская</option>
+          </select>
+        </label>}
         {editable&&pages.length<120&&<div className="actions">
           <button className="btn accent" onClick={()=>{setError('');setOriginal(false);text.warmUp();scan(true);}}><ScanLine size={19}/>Сканировать</button>
           <button className="btn secondary" onClick={()=>chooseFile(true)}><Camera size={18}/>Камера телефона</button>

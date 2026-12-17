@@ -13,6 +13,14 @@ for(const code of ['rus','bel']){
 copyFileSync('node_modules/tesseract.js-core/tesseract-core-lstm.wasm.js',ocr+'/core.js');
 copyFileSync('node_modules/tesseract.js/dist/worker.min.js',ocr+'/worker.js');
 
+for(const file of ['rec.onnx','det.onnx','LICENSE','NOTICE','ONNX-LICENSE.txt']){
+  copyFileSync('assets/ocr/'+file,ocr+'/'+file);
+}
+for(const ext of ['wasm','mjs']){
+  const file='ort-wasm-simd-threaded.'+ext;
+  copyFileSync('node_modules/onnxruntime-web/dist/'+file,ocr+'/'+file);
+}
+
 export default defineConfig({
   publicDir,
   base: './',

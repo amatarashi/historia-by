@@ -2,7 +2,7 @@ import type {PrintBox} from './sheet';
 import type {Figure} from './figures';
 import {useEffect,useRef,useState} from 'react';
 import {useQueryClient} from '@tanstack/react-query';
-import type {Worker} from 'tesseract.js';
+import type {Language,PageReader} from './ocr';
 import {call} from './api';
 
 export type ScanPage={figures:Figure[];image:string;text:string|null};
@@ -22,7 +22,8 @@ export function useTranscripts(group:string,note:string,initial:string[]){
   const [unread,setUnread]=useState(initial);
   const [queue,setQueue]=useState<Job[]>([]);
   const [warning,warn]=useState('');
-  const worker=useRef<Promise<Worker>|null>(null);
+  const worker=useRef<Promise<PageReader>|null>(null);
+  const [language,setLanguage]=useState<Language>('auto');
   const current=queue[0];
   const positions=useRef(new Map<string,PrintBox[]>());
 
@@ -49,7 +50,7 @@ export function useTranscripts(group:string,note:string,initial:string[]){
       const timeout=new Promise<never>((_,reject)=>{
         timer=window.setTimeout(()=>reject(Error('timeout')),90000);
       });
-      return await Promise.race([worker.current.then(w=>ocr.readPrintedPage(w,frame,figures)),timeout]);
+      return await Promise.race([worker.current.then(w=>ocr.readPrintedPage(w,frame,figures,language)),timeout]);
     }catch{
       void worker.current?.then(w=>w.terminate(),()=>{});
       worker.current=null;
@@ -87,7 +88,7 @@ export function useTranscripts(group:string,note:string,initial:string[]){
         const frame=current.frame??await decodeScan(image!);
         const reader=await worker.current;
         if(cancelled)return;
-        const result=await ocr.readPrintedPage(reader,frame,figures??[]);
+        const result=await ocr.readPrintedPage(reader,frame,figures??[],language);
         if(!cancelled)positions.current.set(page,result.boxes);
         text=result.text;
         if(!cancelled&&(result.confidence<55||text.replace(/[^а-яёіўa-z0-9]/gi,'').length<8)){
@@ -112,5 +113,5 @@ export function useTranscripts(group:string,note:string,initial:string[]){
     },fail);
     return ()=>{cancelled=true;window.clearTimeout(timer);};
   },[current,group,note]);
-  return {positions:positions.current,unread,warmUp,recognize,enqueue,pending:queue.length,warning,store};
+  return {language,setLanguage,positions:positions.current,unread,warmUp,recognize,enqueue,pending:queue.length,warning,store};
 }

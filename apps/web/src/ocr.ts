@@ -1,19 +1,95 @@
-import {wordBoxes} from './sheet';
+import {wordBoxes,type PrintBox} from './sheet';
 import {withoutFigures,type Figure} from './figures';
 import {printedCopy,printAngle,straighten} from './scan';
-import {createWorker,OEM,PSM,type Worker} from 'tesseract.js';
+import {createWorker,OEM,PSM,type Worker as TesseractWorker} from 'tesseract.js';
 
-export async function makeReader(){
-  const root=new URL('./ocr/',document.baseURI).href;
-  const worker=await createWorker('rus+bel',OEM.LSTM_ONLY,{
-    workerPath:root+'worker.js',corePath:root+'core.js',langPath:root,
+export type Language='auto'|'rus'|'bel';
+type Reading={text:string;confidence:number;boxes:PrintBox[]};
+const root=()=>new URL('./ocr/',document.baseURI).href;
+
+// One reader per open notebook. Keep the heavy models off the UI thread.
+export class PageReader{
+  private neural?:Worker;
+  private unavailable=false;
+  private legacy?:Promise<TesseractWorker>;
+  private alphabet='';
+  private closed=false;
+  private cancel?:()=>void;
+
+  private async predict(frame:HTMLCanvasElement){
+    if(this.closed||this.unavailable||typeof OffscreenCanvas==='undefined'||typeof createImageBitmap==='undefined')return;
+    try{
+      const image=await createImageBitmap(frame);
+      if(this.closed){image.close();return;}
+      const worker=this.neural??=new Worker(new URL('./print.worker.ts',import.meta.url),{type:'module'});
+      return await new Promise<Reading>((resolve,reject)=>{
+        this.cancel=()=>reject(Error('Recognition interrupted'));
+        const timer=window.setTimeout(this.cancel,55000);
+        const finish=()=>{window.clearTimeout(timer);this.cancel=undefined;};
+        worker.onerror=()=>{finish();reject(Error('Recognition unavailable'));};
+        worker.onmessage=({data})=>{
+          finish();
+          if(data.error)reject(Error(data.error));
+          else resolve(data);
+        };
+        worker.postMessage({image,root:root()},[image]);
+      });
+    }catch{
+      this.neural?.terminate();this.neural=undefined;
+      this.unavailable=true;
+    }
+  }
+
+  async read(frame:HTMLCanvasElement,figures:Figure[],language:Language):Promise<Reading>{
+    const primary=language==='bel'?undefined:await this.predict(withoutFigures(frame,figures));
+    if(this.closed)throw Error('Reader closed');
+    const belarusian=language==='bel'||(language==='auto'&&/[ўЎіІ]/u.test(primary?.text??'')&&!/[ъщЪЩ]/u.test(primary?.text??''));
+    if(!belarusian&&primary&&primary.confidence>=82&&primary.text.length>=8)return primary;
+    try{
+      const alphabet=belarusian?'bel':language==='rus'?'rus':'rus+bel';
+      if(this.legacy&&this.alphabet!==alphabet){
+        void this.legacy.then(w=>w.terminate(),()=>{});
+        this.legacy=undefined;
+      }
+      this.alphabet=alphabet;
+      this.legacy??=makeFallback(alphabet);
+      const worker=await this.legacy;
+      if(this.closed)throw Error('Reader closed');
+      const other=await readFallback(worker,frame,figures);
+      if(!primary?.text)return other;
+      if(belarusian&&other.confidence>=65&&other.text.length>=primary.text.length*.72)return other;
+      const score=(r:Reading)=>r.confidence*Math.sqrt(r.text.trim().length);
+      return score(other)>score(primary)?other:primary;
+    }catch(error){
+      if(!this.closed&&primary?.text)return primary;
+      throw error;
+    }
+  }
+  terminate(){
+    this.closed=true;
+    this.cancel?.();
+    this.neural?.terminate();
+    void this.legacy?.then(w=>w.terminate(),()=>{});
+  }
+}
+
+export async function makeReader(){return new PageReader();}
+
+export function readPrintedPage(reader:PageReader,frame:HTMLCanvasElement,figures:Figure[]=[],language:Language='auto'){
+  return reader.read(frame,figures,language);
+}
+
+async function makeFallback(language:string){
+  const path=root();
+  const worker=await createWorker(language,OEM.LSTM_ONLY,{
+    workerPath:path+'worker.js',corePath:path+'core.js',langPath:path,
     workerBlobURL:false,errorHandler:()=>{},
   });
   await worker.setParameters({tessedit_pageseg_mode:PSM.AUTO});
   return worker;
 }
 
-export async function readPrintedPage(reader:Worker,frame:HTMLCanvasElement,figures:Figure[]=[]){
+async function readFallback(reader:TesseractWorker,frame:HTMLCanvasElement,figures:Figure[]=[]){
   const masked=withoutFigures(frame,figures);
   const angle=printAngle(masked);
   const copy=straighten(printedCopy(masked),angle);

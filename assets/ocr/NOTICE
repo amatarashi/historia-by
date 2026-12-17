@@ -1,0 +1,5 @@
+PaddleOCR PP-OCRv5, PaddlePaddle Authors, Apache License 2.0
+Original ONNX weights, redistributed without modification.
+det.onnx https://huggingface.co/PaddlePaddle/PP-OCRv5_mobile_det_onnx/tree/e6f4fa85f00e168c862bc462aebca69eef9b3d3d
+rec.onnx https://huggingface.co/PaddlePaddle/eslav_PP-OCRv5_mobile_rec_onnx/tree/9a32171fc5718746875e1a261818884517975013
+alphabet.json derived from the recognition model's inference.yml character_dict by adding CTC blank and space.

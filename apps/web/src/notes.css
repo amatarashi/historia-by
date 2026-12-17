@@ -80,3 +80,6 @@ body:has(.note-reader[open]) { overflow:hidden }
 .illustrated-copy .sheet-actions { margin:12px 0 0; padding:8px 0 0; border-top:1px solid #e6e2d9; border-bottom:none }
 .sheet-actions button:disabled { opacity:.5 }
 .illustrated-copy small { display:block; font:13px/1.5 system-ui,sans-serif; color:#655c50 }
+
+.scan-language { display:flex; flex-wrap:wrap; gap:8px; align-items:center; justify-content:space-between }
+.scan-language select { max-width:100%; min-width:0; font:inherit; padding:9px 12px; color:var(--text); background:var(--surface); border:1px solid var(--line); border-radius:12px }
